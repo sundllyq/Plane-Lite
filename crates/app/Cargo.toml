@@ -1,0 +1,17 @@
+[package]
+name = "plane-lite"
+version.workspace = true
+edition.workspace = true
+
+[build-dependencies]
+tauri-build = "2"
+
+[dependencies]
+plane-core.workspace = true
+serde_json.workspace = true
+tauri = "2"
+tauri-plugin-single-instance = "2"
+
+[features]
+# 正式打包时打开：网页从程序里读，不找开发服务器
+production = ["tauri/custom-protocol"]

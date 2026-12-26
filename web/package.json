@@ -1,0 +1,11 @@
+{
+  "name": "plane-lite-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": { "preact": "^10" },
+  "devDependencies": { "esbuild": "*", "typescript": "*" }
+}

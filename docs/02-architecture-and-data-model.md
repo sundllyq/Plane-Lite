@@ -1,261 +1,147 @@
-# 02 · 系统架构与 SQLite 数据模型设计
+# 02 · 架构与数据
 
-## 1. 单进程系统架构
+> 需求见 [01](./01-plane-overview-and-prd.md)，命令行见 [03](./03-api-and-agent-integration.md)，为什么这样选、量出来的数见 [06](./06-technical-plan.md)。
 
-Plane Lite 采用「单进程、单端口、本地文件持久化」架构，彻底去除消息队列、缓存中间件与独立对象存储。
+## 1. 架构
+
+全部用 Rust 写，分成三个程序，用同一份核心代码，直接读写同一个 SQLite 文件。中间没有服务，也没有端口，所以不存在“服务没开就记不了”。
+
+| 程序 | 什么时候在 | 内存 |
+| :--- | :--- | :--- |
+| 浮窗 `pl-float`：菜单栏图标、`⌥空格`、原生输入框 | 一直在 | 约 16–21 MB |
+| 主窗口 `plane-lite`：清单、看板、点开的卡片 | 打开时才在，关窗就整个退出 | 约 120 MB，关掉后全部还回去 |
+| 命令行 `pl`：Agent 和脚本用 | 用完就退 | 不常驻 |
 
 ```mermaid
 flowchart LR
-    Browser["浏览器前端 SPA (React + Vite + Tailwind)"]
-    Agent["外部脚本 / AI Agent (HTTP JSON)"]
-    API["FastAPI 单进程服务 (:8765)"]
-    Static["前端构建静态包 (frontend/dist)"]
-    DB["SQLite WAL 数据库 (data/plane_lite.db)"]
-    Uploads["本地附件目录 (data/uploads/YYYY-MM/)"]
+    Float["pl-float 浮窗"]
+    Win["主窗口（Tauri 2 + 网页）"]
+    Cmd["pl：Agent、脚本、快捷指令"]
+    DB[("plane.db + uploads/")]
 
-    Browser -->|"REST /api/* & /uploads/*"| API
-    Browser -->|"SPA 页面加载"| API
-    Agent -->|"GET/PATCH /api/issues/CORE-12"| API
-    API --> Static
-    API --> DB
-    API --> Uploads
+    Float -->|core| DB
+    Win <-->|core| DB
+    Cmd <-->|core| DB
+    Float -. "改完发系统通知" .-> Win
+    Cmd -. "改完发系统通知" .-> Win
 ```
 
-### 运行模式
+| 部分 | 负责 |
+| :--- | :--- |
+| `crates/core` | 认时间、人和项目，排先后，写理由，读写数据库，撤销，发和收改动通知。规则只在这里写一份 |
+| `crates/cli` | `pl`：读参数，调用 `core`，输出一句话或 JSON |
+| `crates/app` | 主窗口：把网页发来的操作交给 `core` |
+| `crates/float` | 浮窗、菜单栏图标、快捷键、开机自动打开，只支持 macOS |
+| `web` | 主窗口里的网页（Preact、TypeScript、一份 CSS），只管显示和操作，不认时间，也不算先后 |
 
-1. **生产自用模式（单命令单端口）**：
-   - 执行 `uv run plane-lite`（默认监听 `127.0.0.1:8765`，支持通过 `--host`、`--port`、`--data-dir` 参数覆盖）。
-   - FastAPI 挂载顺序：
-     1. `/api/*` — 业务 REST 路由与自动生成的 `/docs`、`/openapi.json`
-     2. `/uploads/*` — `StaticFiles` 挂载 `data/uploads/` 目录
-     3. `/` 与任意前端客户端路由（如 `/projects/CORE/issues/CORE-3`）— 命中静态资源文件直接返回，否则回退至 `frontend/dist/index.html` 交由前端路由接管。
-2. **开发联调模式（热更新）**：
-   - 终端 1：`uv run uvicorn backend.app.main:app --reload --port 8765`
-   - 终端 2：`cd frontend && npm run dev`（Vite 监听 `:5173`，将 `/api` 和 `/uploads` 反向代理至 `http://127.0.0.1:8765`）。
+### 数据放在哪
 
----
+`~/Library/Application Support/Plane Lite/`，用环境变量 `PL_DATA` 可以换地方。
 
-## 2. SQLite 并发与可靠性配置
+| 文件 | 内容 |
+| :--- | :--- |
+| `plane.db`，以及运行时的 `-wal`、`-shm` | 所有的事 |
+| `uploads/` | 备注里的截图 |
+| `window.json` | 主窗口上次的位置和大小 |
+| `float.lock` | 保证只有一个浮窗在运行 |
 
-由于日常存在「前端界面操作 + 后台 Python 脚本/Agent 并发调 API」的场景，数据库连接初始化必须显式开启 WAL 模式与锁等待超时：
+备份用 `pl backup 目录`，程序开着也能用。不要直接复制 `plane.db`，可能漏掉还没写回主文件的内容。
+
+### 只给本机用
+
+- 不监听任何端口，别的网站和别的电脑都连不进来。
+- 主窗口里的网页不加载外部资源，只能调用列出来的几个命令。
+- 备注直接生成界面元素，不拼 HTML，写什么都不会被当成代码执行。
+- 截图按文件内容判断格式，只收 PNG、JPEG、WebP、GIF，单张不超过 10 MB。
+
+## 2. 数据表
+
+| 表 | 存什么 |
+| :--- | :--- |
+| `items` | 一件事 |
+| `projects` | 项目 |
+| `people` | 出现过的人名和颜色，只用来补全名字 |
+| `steps` | 一件事里的步骤 |
+| `log_entries` | 过程记录：进展和结论 |
+| `undo_log` | 每次改动的内容，撤销用 |
+| `meta` | 上次排先后的时间，是谁排的 |
+
+`items` 的字段：
+
+| 字段 | 内容 |
+| :--- | :--- |
+| `id` | 就是 `#12` 里的 12，删掉也不会重复使用 |
+| `title`、`note` | 标题、Markdown 备注 |
+| `raw_text` | 当时写下的原话 |
+| `project_id` | 可以为空 |
+| `due` | `YYYY-MM-DD`，可以为空 |
+| `state` | `todo`、`doing`、`done` |
+| `who` | 在谁手里，JSON 数组，如 `["陈工"]`；空就是自己做 |
+| `waits_for` | 在等哪件事 |
+| `rank` | 先后，小数 |
+| `pinned` | 亲手挪过 |
+| `reason` | Agent 写的排序理由 |
+| `author` | 谁记的，空表示本人 |
+| `created_at`、`done_at` | UTC 时间 |
+
+完整的建表语句在 `crates/core/src/store.rs` 开头。表结构的版本用 `PRAGMA user_version` 记；遇到比自己新的版本就拒绝打开，不会写坏。
+
+每次连接都要设置：
 
 ```sql
 PRAGMA journal_mode = WAL;
-PRAGMA synchronous = NORMAL;
+PRAGMA synchronous = FULL;   -- 提示“记下了”时，已经在磁盘上
+PRAGMA fullfsync = ON;
 PRAGMA foreign_keys = ON;
 PRAGMA busy_timeout = 5000;
 ```
 
-- **WAL 模式**：读写并发互不阻塞，前端频繁刷新视图时不会影响后台脚本写评论或改状态。
-- **`busy_timeout = 5000`**：写操作短时竞争时自动等待最多 5 秒，避免直接抛出 `database is locked`。
-- **`foreign_keys = ON`**：确保项目删除、任务删除等级联约束由数据库层严格兜底。
+第一次启动时是空的，不写入演示数据。今天、昨天和逾期按电脑的本地日期判断。
 
----
+## 3. 必须一直成立的规则
 
-## 3. 数据库 ER 关系图
+### 读写
 
-```mermaid
-erDiagram
-    PROJECTS ||--o{ STATES : "has"
-    PROJECTS ||--o{ LABELS : "has"
-    PROJECTS ||--o{ ISSUES : "contains"
-    PROJECTS ||--o{ PROJECT_VIEWS : "saves"
-    STATES ||--o{ ISSUES : "categorizes"
-    MEMBERS ||--o{ ISSUES : "assigned_to"
-    ISSUES ||--o{ ISSUES : "parent_of"
-    ISSUES ||--o{ ISSUE_LABELS : "tagged_with"
-    LABELS ||--o{ ISSUE_LABELS : "applied_to"
-    ISSUES ||--o{ ISSUE_RELATIONS : "source"
-    ISSUES ||--o{ ISSUE_RELATIONS : "target"
-    ISSUES ||--o{ ISSUE_ACTIVITIES : "logs"
+1. 每次改动都是一个 `BEGIN IMMEDIATE` 事务：读最新内容、按规则算、写入。几个程序同时写时，后来的等前一个写完，不会互相覆盖。
+2. 所有改动都走 `Store::run` 这一个入口，所以每一种都能撤销，也都会通知主窗口。
 
-    PROJECTS {
-        text id PK
-        text identifier UK
-        text name
-        int next_seq
-    }
-    STATES {
-        text id PK
-        text project_id FK
-        text name
-        text state_group
-        real position
-    }
-    ISSUES {
-        text id PK
-        text project_id FK
-        int seq_id
-        text issue_key UK
-        text state_id FK
-        text priority
-        text assignee_id FK
-        text parent_id FK
-        text due_date
-        real sort_order
-    }
-    ISSUE_ACTIVITIES {
-        text id PK
-        text issue_id FK
-        text activity_type
-        text actor
-        int is_api
-    }
-    PROJECT_VIEWS {
-        text id PK
-        text project_id FK
-        text name
-        text layout
-        text sort_by
-        text filters_json
-    }
-```
+### 记
 
----
+1. 除了空白内容，记一件事不能失败。指明的项目不存在、日期写错，都照样记下。
+2. 原话永远保留在 `raw_text`，认错了能找回来。
+3. 认时间、人和项目的规则只在 `core` 里有一份，见 [04 第 3 节](./04-frontend-interaction-spec.md)。界面上的标签只是提示，回车时会重新认一遍。
+4. 没写成功时，主窗口和浮窗把原话留在输入框里，`pl` 把原话打印出来。
 
-## 4. 完整建表 DDL（SQLite）
+### 先后
 
-应用启动时以幂等 `CREATE TABLE IF NOT EXISTS` 执行初始化，不引入重量级迁移框架：
+1. “我来做”和“交给别人”各排各的。按项目查看时，只是从里面挑出来，先后不变。
+2. 新记的事：有时间的，插到同一段里第一件“没开始、没挪过、时间更晚或没定时间”的事前面；没定时间的放到那一段最后。
+3. 内置规则：在做的在前；其次按时间从近到远，没定时间的在后；在等别的事的，排到那件事后面；其余保持原来的先后。
+4. 挪动一件，只改它自己的 `rank`，取前后两件的中间值。挤得太紧时，自动重新编号。
+5. 挪过的事（`pinned`），重新排时留在自己那一段原来的第几位，无论是 Agent 排还是按内置规则排。换到另一段后不再算挪过。
+6. Agent 写回先后时，没列出来的事不会丢：有时间的按时间插进去，其余接在后面。已经做完或删掉的跳过。
 
-```sql
--- 1. 系统元数据（记录首次初始化状态与 schema 版本）
-CREATE TABLE IF NOT EXISTS app_meta (
-    key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-);
+### 理由
 
--- 2. 成员名录（免登录指派体系）
-CREATE TABLE IF NOT EXISTS members (
-    id         TEXT PRIMARY KEY,
-    name       TEXT NOT NULL UNIQUE,
-    role       TEXT NOT NULL DEFAULT '',
-    color      TEXT NOT NULL DEFAULT '#3b82f6',
-    created_at TEXT NOT NULL
-);
+1. 有 Agent 写的 `reason` 就显示它；没有就现算，如“已经晚了，还剩 2 步”“该给了，问问陈工”“做完它，‘……’才能开始”“你放在这里的”。现算的不存库。
+2. 一件事改了时间、进展、在等的事，或者被挪动、换到另一段后，清空它的 `reason`，免得留着过时的理由。
 
--- 3. 项目表
-CREATE TABLE IF NOT EXISTS projects (
-    id          TEXT PRIMARY KEY,
-    identifier  TEXT NOT NULL UNIQUE, -- 2~6 位大写字母/数字，如 CORE
-    name        TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
-    next_seq    INTEGER NOT NULL DEFAULT 1,
-    created_at  TEXT NOT NULL,
-    updated_at  TEXT NOT NULL
-);
+### 在等
 
--- 4. 双层状态表（固定 5 大状态组 + 项目自定义子状态）
-CREATE TABLE IF NOT EXISTS states (
-    id          TEXT PRIMARY KEY,
-    project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    name        TEXT NOT NULL,
-    state_group TEXT NOT NULL CHECK (
-        state_group IN ('backlog', 'unstarted', 'started', 'completed', 'cancelled')
-    ),
-    color       TEXT NOT NULL DEFAULT '#64748b',
-    position    REAL NOT NULL DEFAULT 100.0,
-    created_at  TEXT NOT NULL,
-    UNIQUE (project_id, name)
-);
-CREATE INDEX IF NOT EXISTS idx_states_project_pos ON states(project_id, position);
+1. 不能等自己，也不能绕成一圈。
+2. 被等的事做完后，等它的事自动不再算“卡住”；重新打开后，又会变回卡住。
+3. 被等的事删掉后，`waits_for` 自动清空。
 
--- 5. 项目标签表
-CREATE TABLE IF NOT EXISTS labels (
-    id         TEXT PRIMARY KEY,
-    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    name       TEXT NOT NULL,
-    color      TEXT NOT NULL DEFAULT '#3b82f6',
-    created_at TEXT NOT NULL,
-    UNIQUE (project_id, name)
-);
+### 撤销
 
--- 6. 工作项（Issue）核心表
-CREATE TABLE IF NOT EXISTS issues (
-    id          TEXT PRIMARY KEY,
-    project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    seq_id      INTEGER NOT NULL,
-    issue_key   TEXT NOT NULL UNIQUE, -- 如 CORE-12
-    title       TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '', -- 纯 Markdown 文本
-    state_id    TEXT NOT NULL REFERENCES states(id) ON DELETE RESTRICT,
-    priority    TEXT NOT NULL DEFAULT 'none' CHECK (
-        priority IN ('urgent', 'high', 'medium', 'low', 'none')
-    ),
-    assignee_id TEXT REFERENCES members(id) ON DELETE SET NULL,
-    due_date    TEXT, -- ISO 日期 YYYY-MM-DD，可为空
-    parent_id   TEXT REFERENCES issues(id) ON DELETE SET NULL,
-    sort_order  REAL NOT NULL DEFAULT 1000.0,
-    created_at  TEXT NOT NULL,
-    updated_at  TEXT NOT NULL,
-    UNIQUE (project_id, seq_id)
-);
-CREATE INDEX IF NOT EXISTS idx_issues_project_state_order ON issues(project_id, state_id, sort_order);
-CREATE INDEX IF NOT EXISTS idx_issues_parent ON issues(parent_id);
-CREATE INDEX IF NOT EXISTS idx_issues_assignee ON issues(assignee_id);
-CREATE INDEX IF NOT EXISTS idx_issues_due_date ON issues(due_date);
+用 SQLite 自带的 session 功能录下每次改动“从什么变成什么”，撤销就是反着执行一遍。保留最近 200 次，关掉窗口再打开也还能撤。
 
--- 7. 任务与标签多对多关联表
-CREATE TABLE IF NOT EXISTS issue_labels (
-    issue_id TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-    label_id TEXT NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
-    PRIMARY KEY (issue_id, label_id)
-);
+1. 撤销删除时，编号、步骤、过程和“在等”一起恢复。
+2. 同一件事的别的内容后来变了，不影响撤销；**同一处**后来又改过，就不撤销，并说明原因。
+3. 撤销“记下”或“新建项目”时，如果上面已经挂了后来加的步骤、过程或别的事，也不撤销，免得连带删掉。
+4. `⌘Z` 和不带编号的 `pl undo` 只撤销自己的改动。撤不了的那次会被跳过，下次接着往前撤。
+5. 撤销顺序时，之后新记的事还在。
 
--- 8. 横向任务关联表（规范化存储，消除双向重复）
-CREATE TABLE IF NOT EXISTS issue_relations (
-    id              TEXT PRIMARY KEY,
-    source_issue_id TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-    target_issue_id TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-    relation_type   TEXT NOT NULL CHECK (relation_type IN ('blocks', 'relates_to')),
-    created_at      TEXT NOT NULL,
-    CHECK (source_issue_id <> target_issue_id),
-    UNIQUE (source_issue_id, target_issue_id)
-);
-CREATE INDEX IF NOT EXISTS idx_relations_target ON issue_relations(target_issue_id);
+### 项目
 
--- 9. 评论与字段变更统一时间线表
-CREATE TABLE IF NOT EXISTS issue_activities (
-    id            TEXT PRIMARY KEY,
-    issue_id      TEXT NOT NULL REFERENCES issues(id) ON DELETE CASCADE,
-    activity_type TEXT NOT NULL CHECK (activity_type IN ('comment', 'field_change')),
-    actor         TEXT NOT NULL,
-    is_api        INTEGER NOT NULL DEFAULT 0,
-    field_name    TEXT, -- 如 state / priority / assignee / due_date / relation
-    old_value     TEXT,
-    new_value     TEXT,
-    body          TEXT, -- 评论 Markdown 正文或事件可读摘要
-    created_at    TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_activities_issue_time ON issue_activities(issue_id, created_at);
-
--- 10. 项目级自定义视图表
-CREATE TABLE IF NOT EXISTS project_views (
-    id              TEXT PRIMARY KEY,
-    project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    name            TEXT NOT NULL,
-    layout          TEXT NOT NULL DEFAULT 'list' CHECK (layout IN ('list', 'kanban')),
-    sort_by         TEXT NOT NULL DEFAULT 'manual' CHECK (
-        sort_by IN ('manual', 'priority', 'due_date', 'updated_at')
-    ),
-    show_sub_issues INTEGER NOT NULL DEFAULT 1,
-    filters_json    TEXT NOT NULL DEFAULT '{}',
-    position        REAL NOT NULL DEFAULT 100.0,
-    created_at      TEXT NOT NULL
-);
-```
-
----
-
-## 5. 核心数据一致性不变式
-
-1. **任务编号原子递增**：创建 Issue 时必须在 `BEGIN IMMEDIATE` 事务内执行 `UPDATE projects SET next_seq = next_seq + 1 WHERE id = ? RETURNING next_seq - 1, identifier`，保证高并发脚本批量建单时 `CORE-1`、`CORE-2` 绝对连续且无唯一键冲突。
-2. **关联方向归一化**：
-   - 客户端请求为 `A blocked_by B` 时，服务端统一翻转存为 `(source=B, target=A, relation_type='blocks')`。
-   - 请求为 `A relates_to B` 时，按字典序 `min(A,B) -> max(A,B)` 存储，防止 `(A,B)` 与 `(B,A)` 重复插入。
-   - 查询任一任务详情时，服务端统一投影输出 `blocks`、`blocked_by`、`relates_to` 三种可读关系。
-3. **拖拽排序权重与防精度退化**：
-   - 插入两张卡片之间时取中点 `sort_order = (prev_order + next_order) / 2.0`；置顶取 `first_order / 2.0`；置底取 `last_order + 1000.0`。
-   - 当检测到相邻卡片差值 `abs(next_order - prev_order) < 1e-5` 时，在事务内对该状态列下所有任务按当前序重新赋值为 `1000.0, 2000.0, 3000.0, ...`。
-4. **父子关系防环校验**：更新 `parent_id` 时沿父链向上回溯，禁止指向自身或自身任意后代节点；且父子任务必须同属一个 `project_id`。
-5. **状态删除迁移保护**：外键 `state_id` 使用 `ON DELETE RESTRICT`；业务层删除状态接口要求检测关联任务数，若非空则必须提供同项目下的 `fallback_state_id` 先迁移任务再删除，并禁止删除项目内最后一个状态。
-6. **幂等演示数据初始化**：仅当 `app_meta` 中不存在 `initial_seed_done` 且 `projects` 表为空时写入默认示例项目，并置 `initial_seed_done = '1'`；之后即使用户删空示例项目，服务重启也不会重复回填。
+删除项目时，里面的事保留，变成“没归项目”。
