@@ -9,7 +9,8 @@ fn main() {
     let mut store = Store::open(std::env::var("PL_DATA").expect("先用 PL_DATA 指定一个测试用的数据目录")).unwrap();
     let port = std::env::var("PORT").unwrap_or("8766".into());
     let listener = TcpListener::bind(format!("127.0.0.1:{port}")).unwrap();
-    println!("http://127.0.0.1:{port}");
+    // PORT=0 时由系统挑一个空闲的端口，自动测试用
+    println!("http://{}", listener.local_addr().unwrap());
     for stream in listener.incoming().flatten() {
         let _ = answer(&mut store, stream);
     }
