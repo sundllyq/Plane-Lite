@@ -1,0 +1,11 @@
+[package]
+name = "plane-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.44", features = ["bundled", "session"] }
+serde.workspace = true
+serde_json.workspace = true
+jiff = "0.2"
+
