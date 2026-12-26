@@ -4,8 +4,15 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "test": "node build.mjs && cargo build --quiet --manifest-path ../Cargo.toml -p pl -p plane-core --bins --example dev_server && node --test test/ui.test.mjs"
   },
-  "dependencies": { "preact": "^10" },
-  "devDependencies": { "esbuild": "*", "typescript": "*" }
+  "dependencies": {
+    "preact": "^10"
+  },
+  "devDependencies": {
+    "esbuild": "*",
+    "playwright-core": "^1.66.1",
+    "typescript": "*"
+  }
 }

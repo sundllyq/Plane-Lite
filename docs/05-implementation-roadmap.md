@@ -20,7 +20,9 @@ Plane-Lite/
 │   ├── cli/                # pl
 │   ├── app/                # 主窗口
 │   └── float/              # 浮窗，只支持 macOS
-├── web/src/                # 主窗口里的网页
+├── web/
+│   ├── src/                # 主窗口里的网页
+│   └── test/ui.test.mjs    # 界面的自动测试
 ├── scripts/build.sh        # 编译、打包、签名，--link 链接 pl
 ├── docs/
 └── prototype/index.html    # 旧方向的原型，只作参考
@@ -33,7 +35,10 @@ Plane-Lite/
 ```bash
 scripts/build.sh            # 生成 dist/Plane Lite.app
 cargo test                  # 规则和数据的测试
+npm --prefix web test       # 界面的测试，约 6 秒，需要装了 Chrome
 ```
+
+界面的测试会自己造一份临时数据、打开看不见的 Chrome 点一遍，跑完自己清理，不碰正式数据。第一次运行前先在 `web/` 里执行 `npm ci`。
 
 改界面时，用浏览器预览更快，数据走真正的核心库：
 
