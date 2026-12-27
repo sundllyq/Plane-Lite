@@ -157,6 +157,9 @@ fn automatic_ones_know_when_to_run() {
     assert!(!a.s.sync_due().unwrap(), "刚同步过");
     a.add("新的");
     assert!(a.s.sync_due().unwrap(), "有新改动");
+    assert!(!a.s.fetch_due().unwrap(), "刚取过，有没传的也不用再取");
+    a.s.fetched().unwrap();
+    assert!(a.s.sync_due().unwrap(), "只取没传，还是要传的");
     let lines = a.s.outgoing().unwrap();
     assert!(!a.s.sync_due().unwrap(), "传过一次了，没成也先歇一会儿");
     later(&mut a, "23T09:11");

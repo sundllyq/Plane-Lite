@@ -160,6 +160,23 @@ pub fn auto(store: &mut Store, dir: &Path) -> Result<String> {
     go(store, &config)
 }
 
+/// 看清单前用的：只取，不传。传一趟要久得多，看的人不用等
+pub fn fetch(store: &mut Store, dir: &Path) -> Result<String> {
+    if opened(store, dir)?.off {
+        return Ok(String::new());
+    }
+    let lock = File::create(dir.join("sync.lock"))?;
+    lock.lock()?;
+    let config = opened(store, dir)?;
+    if config.off || !store.fetch_due()? {
+        return Ok(String::new());
+    }
+    store.fetched()?;
+    // 出了问题这里不说，下一次完整的同步会碰到同样的问题，由它记下来
+    pull(store, &Feishu::new(&config.lark)?, &config, &[])?;
+    Ok(String::new())
+}
+
 fn opened(store: &Store, dir: &Path) -> Result<Config> {
     Ok(Config::load(dir)?.filter(|c| !c.base.is_empty() && store.sync_status().is_ok_and(|s| s.is_some())).ok_or(NOT_YET)?)
 }

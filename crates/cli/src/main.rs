@@ -204,13 +204,13 @@ const WAIT: Duration = Duration::from_secs(5);
 /// 打开了同步、又有一会儿没取过，就先取一次再看，不然别的 Mac 刚记的看不到。
 /// 等不到就先看本机的，它在后台接着取；断网、出错都不影响看
 fn catch_up(store: &Store) {
-    if !Store::default_dir().join("sync.json").exists() || !store.sync_due().unwrap_or(false) {
+    if !Store::default_dir().join("sync.json").exists() || !store.fetch_due().unwrap_or(false) {
         return;
     }
     let quiet = Stdio::null;
     let Ok(pl) = std::env::current_exe() else { return };
     // 单独一组，在终端里按 ⌃C 停的只是看，不会把传到一半的也停掉
-    let started = Command::new(pl).args(["sync", "--auto"]).stdin(quiet()).stdout(quiet()).stderr(quiet()).process_group(0).spawn();
+    let started = Command::new(pl).args(["sync", "--fetch"]).stdin(quiet()).stdout(quiet()).stderr(quiet()).process_group(0).spawn();
     let Ok(mut child) = started else { return };
     let end = Instant::now() + WAIT;
     while child.try_wait().is_ok_and(|done| done.is_none()) {
@@ -224,10 +224,10 @@ fn catch_up(store: &Store) {
 
 fn sync(store: &mut Store, args: &mut Vec<String>) -> Result<(), Fail> {
     let dir = Store::default_dir();
-    let (name, auto) = (flag(args, "--name")?, switch(args, "--auto"));
-    if auto {
+    let (name, auto, fetch) = (flag(args, "--name")?, switch(args, "--auto"), switch(args, "--fetch"));
+    if auto || fetch {
         nothing_left(args)?;
-        return Ok(drop(plane_sync::auto(store, &dir)?));
+        return Ok(drop(if auto { plane_sync::auto(store, &dir) } else { plane_sync::fetch(store, &dir) }?));
     }
     let sub = if args.is_empty() { String::new() } else { args.remove(0) };
     let url = (sub == "join" && !args.is_empty()).then(|| args.remove(0));

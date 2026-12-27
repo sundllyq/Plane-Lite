@@ -229,10 +229,20 @@ impl Store {
 
     /// 自动同步时，这一次要不要真的跑：有没传过的新改动，或者离上次有一会儿了
     pub fn sync_due(&self) -> Result<bool> {
-        let Some(tried) = self.known::<Tried>("tried")? else { return Ok(true) };
         let sent: i64 = self.known("sent")?.unwrap_or(0);
+        Ok(self.known::<Tried>("tried")?.is_none_or(|t| sent > t.upto) || self.fetch_due()?)
+    }
+
+    /// 看清单前要不要先取一次：只看离上次多久。刚改完就看，不用等它传完
+    pub fn fetch_due(&self) -> Result<bool> {
         // 电脑的时间可能往回调过
-        Ok(sent > tried.upto || self.seconds_since(&tried.at).abs() >= REST)
+        Ok(self.known::<Tried>("tried")?.is_none_or(|t| self.seconds_since(&t.at).abs() >= REST))
+    }
+
+    /// 只取没传，也记下是什么时候。没传的还照旧等着传
+    pub fn fetched(&self) -> Result<()> {
+        let upto = self.known::<Tried>("tried")?.map_or(0, |t| t.upto);
+        self.keep("tried", &Tried { at: self.stamp(), upto })
     }
 
     /// 同步完了，记下出了什么问题；没有就写空的。`act` 是要本人处理的
