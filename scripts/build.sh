@@ -13,6 +13,11 @@ if [[ $1 == --link ]]; then
   [[ -e ~/.local/bin/pl && ! -L ~/.local/bin/pl ]] && { echo "~/.local/bin/pl 已经有别的文件，没有动它"; exit 1 }
   ln -sfn "$PL" ~/.local/bin/pl
   echo "链接好了：~/.local/bin/pl → $PL"
+  # macOS 自带一个同名的 /usr/bin/pl，排在前面的话，终端和 Agent 叫到的就是它
+  [[ $(command -v pl) == ~/.local/bin/pl ]] || {
+    echo "但是现在运行 pl，叫到的是 $(command -v pl)。把下面这行加到 ~/.zshrc 最后，再开一个新终端："
+    echo '  export PATH="$HOME/.local/bin:$PATH"'
+  }
   exit
 fi
 
