@@ -39,10 +39,13 @@ fn local(ts: &str) -> Option<Zoned> {
     Some(ts.parse::<Timestamp>().ok()?.to_zoned(TimeZone::system()))
 }
 
+/// 别的 Mac 的钟可能快一点，看着像是以后的，也算刚刚
+const AHEAD: i64 = -120;
+
 /// 过程记录的时间：“刚刚”“12-21 17:30”
 pub fn log_time(ts: &str, now: &Zoned) -> String {
     let Some(t) = local(ts) else { return String::new() };
-    if (0..60).contains(&(now.timestamp().as_second() - t.timestamp().as_second())) {
+    if (AHEAD..60).contains(&(now.timestamp().as_second() - t.timestamp().as_second())) {
         return "刚刚".into();
     }
     let day = if t.year() == now.year() { String::new() } else { format!("{}-", t.year()) };
@@ -52,7 +55,7 @@ pub fn log_time(ts: &str, now: &Zoned) -> String {
 /// 上次排先后的时间：“刚刚”“今早 8:30”“昨天 21:05”“12月3日”
 pub fn sort_time(ts: &str, now: &Zoned) -> String {
     let Some(t) = local(ts) else { return String::new() };
-    if (0..120).contains(&(now.timestamp().as_second() - t.timestamp().as_second())) {
+    if (AHEAD..120).contains(&(now.timestamp().as_second() - t.timestamp().as_second())) {
         return "刚刚".into();
     }
     let clock = format!("{}:{:02}", t.hour(), t.minute());

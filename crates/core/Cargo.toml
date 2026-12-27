@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 rusqlite = { version = "0.44", features = ["bundled", "session"] }
 serde.workspace = true
-serde_json.workspace = true
+# float_roundtrip：先后是小数，几台 Mac 读回来要一位不差
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 jiff = "0.2"
 
