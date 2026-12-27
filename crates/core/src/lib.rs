@@ -8,6 +8,7 @@ mod op;
 mod order;
 mod parse;
 mod store;
+mod sync;
 mod words;
 
 pub use error::{Error, Result};
@@ -15,4 +16,5 @@ pub use model::*;
 pub use op::{Op, Placed, Reply};
 pub use parse::{Chip, Found};
 pub use store::Store;
+pub use sync::{Joined, Line, Merged, Stop, SyncStatus};
 pub use words::{due_words, who_words};

@@ -16,6 +16,7 @@ pub enum Error {
     NothingToUndo,
     ChangedSince(String),
     Newer,
+    Sync(&'static str),
     Db(rusqlite::Error),
     Io(std::io::Error),
 }
@@ -34,6 +35,7 @@ impl fmt::Display for Error {
             Error::NothingToUndo => write!(f, "没有可以撤销的了"),
             Error::ChangedSince(what) => write!(f, "“{what}”之后又改过，不能撤销"),
             Error::Newer => write!(f, "数据是更新的版本写的，请先更新 Plane Lite"),
+            Error::Sync(what) => write!(f, "同步停下了：{what}"),
             Error::Db(e) => write!(f, "数据库出错：{e}"),
             Error::Io(e) => write!(f, "读写文件出错：{e}"),
         }
@@ -51,5 +53,11 @@ impl From<rusqlite::Error> for Error {
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
         Error::Io(e)
+    }
+}
+
+impl From<serde_json::Error> for Error {
+    fn from(e: serde_json::Error) -> Self {
+        Error::Io(e.into())
     }
 }

@@ -11,6 +11,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 const KEEP_UNDO: i64 = 200;
+/// 改动能撤销的表
+pub(crate) const UNDOABLE: [&str; 4] = ["projects", "items", "steps", "log_entries"];
 const DONE_SHOWN: i64 = 100;
 const MAX_IMAGE: usize = 10 * 1024 * 1024;
 const PROJECT_COLORS: [&str; 6] = ["indigo", "teal", "orange", "pink", "green", "gray"];
@@ -18,7 +20,7 @@ const PEOPLE_COLORS: [&str; 6] = ["#1f7d37", "#b8560b", "#8a3ab9", "#0b6e99", "#
 
 /// 建表和升级的每一步。新建时从头走到尾，旧库从自己的版本接着走，所以两边的表一定一样。
 /// 发出去的步骤不能再改，要改表就在后面加一步。
-const STEPS: [&str; 2] = [
+const STEPS: [&str; 3] = [
     "
 CREATE TABLE projects (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -80,6 +82,25 @@ CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
 ALTER TABLE projects ADD COLUMN created_at TEXT NOT NULL DEFAULT '';
 ALTER TABLE steps ADD COLUMN created_at TEXT NOT NULL DEFAULT '';
 ",
+    // 几台 Mac 同步用的，见 sync.rs。没打开同步时都是空的
+    "
+CREATE TABLE sync_state (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+CREATE TABLE outbox (
+    n          INTEGER PRIMARY KEY,
+    undo       INTEGER,
+    author     TEXT NOT NULL,
+    summary    TEXT NOT NULL,
+    body       TEXT NOT NULL,
+    changes    BLOB NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE same_projects (id INTEGER PRIMARY KEY, same_as INTEGER NOT NULL);
+CREATE TABLE missed (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    text       TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+",
 ];
 const VERSION: i64 = STEPS.len() as i64;
 
@@ -88,8 +109,8 @@ const ROW: &str = "SELECT i.id, i.title, i.state, i.project_id, i.due, i.who, i.
     (SELECT count(*) FROM steps s WHERE s.item_id = i.id AND s.done = 0) FROM items i";
 
 pub struct Store {
-    db: Connection,
-    dir: PathBuf,
+    pub(crate) db: Connection,
+    pub(crate) dir: PathBuf,
     now: Option<Zoned>,
 }
 
@@ -154,7 +175,7 @@ impl Store {
         self
     }
 
-    fn now(&self) -> Zoned {
+    pub(crate) fn now(&self) -> Zoned {
         self.now.clone().unwrap_or_else(Zoned::now)
     }
 
@@ -162,7 +183,7 @@ impl Store {
         self.now().date()
     }
 
-    fn stamp(&self) -> String {
+    pub(crate) fn stamp(&self) -> String {
         self.now().timestamp().to_string()
     }
 
@@ -309,37 +330,56 @@ impl Store {
     }
 
     fn record(&self, op: &Op, author: &str) -> Result<Reply> {
+        let ((done, changes), all) = self.shared(|| self.track(&UNDOABLE, || self.apply(op, author)))?;
+        let mut undo = None;
+        if !changes.is_empty() {
+            self.db.execute(
+                "INSERT INTO undo_log (author, summary, changes, created_at) VALUES (?1, ?2, ?3, ?4)",
+                params![author, done.message, changes, self.stamp()],
+            )?;
+            let id = self.db.last_insert_rowid();
+            self.db.execute("DELETE FROM undo_log WHERE id <= ?1", [id - KEEP_UNDO])?;
+            undo = Some(id);
+        }
+        self.enqueue(undo, author, &done.message, &all)?;
+        Ok(Reply { message: done.message, undo, id: done.id, item: None })
+    }
+
+    /// 做一件事，录下这几张表从什么变成了什么。没变就是空的
+    pub(crate) fn track<T>(&self, tables: &[&str], f: impl FnOnce() -> Result<T>) -> Result<(T, Vec<u8>)> {
         let mut session = Session::new(&self.db)?;
-        for table in ["projects", "items", "steps", "log_entries"] {
-            session.attach(Some(table))?;
+        for table in tables {
+            session.attach(Some(*table))?;
         }
-        let done = self.apply(op, author)?;
-        if session.is_empty() {
-            return Ok(Reply { message: done.message, id: done.id, ..Reply::default() });
-        }
+        let out = f()?;
         let mut changes = vec![];
-        session.changeset_strm(&mut changes)?;
-        drop(session);
-        if changes.is_empty() {
-            return Ok(Reply { message: done.message, id: done.id, ..Reply::default() });
+        if !session.is_empty() {
+            session.changeset_strm(&mut changes)?;
         }
-        self.db.execute(
-            "INSERT INTO undo_log (author, summary, changes, created_at) VALUES (?1, ?2, ?3, ?4)",
-            params![author, done.message, changes, self.stamp()],
-        )?;
-        let undo = self.db.last_insert_rowid();
-        self.db.execute("DELETE FROM undo_log WHERE id <= ?1", [undo - KEEP_UNDO])?;
-        Ok(Reply { message: done.message, undo: Some(undo), id: done.id, item: None })
+        Ok((out, changes))
+    }
+
+    /// 关掉连带动作（删项目时清空归属、删事时删步骤）做一次改动。
+    /// 撤销和合并是照着录下的内容做的，不关会和连带动作撞上
+    pub(crate) fn loosely<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        self.db.execute_batch("PRAGMA foreign_keys = OFF")?;
+        let result = self.db.execute_batch("BEGIN IMMEDIATE").map_err(Error::from).and_then(|_| {
+            let result = f().and_then(|out| Ok(self.db.execute_batch("COMMIT").map(|_| out)?));
+            if result.is_err() {
+                let _ = self.db.execute_batch("ROLLBACK");
+            }
+            result
+        });
+        self.db.execute_batch("PRAGMA foreign_keys = ON")?;
+        result
     }
 
     fn undo(&self, id: Option<i64>, author: &str) -> Result<Reply> {
-        // 连带动作（删项目时清空归属、删事时删步骤）先关掉，不然会和要撤的内容撞上
-        self.db.execute_batch("PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE")?;
-        let result = self.take_back(id, author);
-        let end = self.db.execute_batch(if result.is_ok() { "COMMIT" } else { "ROLLBACK" });
-        self.db.execute_batch("PRAGMA foreign_keys = ON")?;
-        let blocked = result?;
-        end?;
+        let blocked = self.loosely(|| {
+            let (blocked, all) = self.shared(|| self.take_back(id, author))?;
+            self.enqueue(None, author, "撤销", &all)?;
+            Ok(blocked)
+        })?;
         if let Some(summary) = blocked {
             return Err(Error::ChangedSince(summary));
         }
@@ -419,8 +459,8 @@ impl Store {
             Op::StepAdd { id, text } => {
                 self.row(*id)?;
                 self.db.execute(
-                    "INSERT INTO steps (item_id, text, created_at) VALUES (?1, ?2, ?3)",
-                    params![id, filled(text)?, self.stamp()],
+                    "INSERT INTO steps (id, item_id, text, created_at) VALUES (?1, ?2, ?3, ?4)",
+                    params![self.fresh("steps")?, id, filled(text)?, self.stamp()],
                 )?;
                 said("加了一步")
             }
@@ -439,8 +479,8 @@ impl Store {
             Op::Log { id, text } => {
                 self.row(*id)?;
                 self.db.execute(
-                    "INSERT INTO log_entries (item_id, author, body, created_at) VALUES (?1, ?2, ?3, ?4)",
-                    params![id, author, filled(text)?, self.stamp()],
+                    "INSERT INTO log_entries (id, item_id, author, body, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![self.fresh("log_entries")?, id, author, filled(text)?, self.stamp()],
                 )?;
                 said("记下了")
             }
@@ -494,7 +534,10 @@ impl Store {
         }
         let color = PROJECT_COLORS.iter().find(|c| !all.iter().any(|p| p.color == **c));
         let color = color.unwrap_or(&PROJECT_COLORS[all.len() % PROJECT_COLORS.len()]);
-        self.db.execute("INSERT INTO projects (name, color, created_at) VALUES (?1, ?2, ?3)", [name, color, &self.stamp()])?;
+        self.db.execute(
+            "INSERT INTO projects (id, name, color, created_at) VALUES (?1, ?2, ?3, ?4)",
+            params![self.fresh("projects")?, name, color, self.stamp()],
+        )?;
         Ok(self.db.last_insert_rowid())
     }
 
@@ -534,8 +577,8 @@ impl Store {
         let due = due.map(|d| d.to_string());
         let rank = self.rank_for(order::slot(&self.live(None)?, given, due.as_deref()), None)?;
         self.db.execute(
-            "INSERT INTO items (title, raw_text, project_id, due, who, rank, author, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![found.title, raw, project_id, due, serde_json::json!(found.who).to_string(), rank, author, self.stamp()],
+            "INSERT INTO items (id, title, raw_text, project_id, due, who, rank, author, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![self.fresh("items")?, found.title, raw, project_id, due, serde_json::json!(found.who).to_string(), rank, author, self.stamp()],
         )?;
         let id = self.db.last_insert_rowid();
         let mut peers = self.open_rows()?;
