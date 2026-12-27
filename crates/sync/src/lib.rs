@@ -131,29 +131,73 @@ pub fn join(store: &mut Store, dir: &Path, url: Option<&str>, name: &str) -> Res
         said += "\n加入前的样子留在数据目录的 backups 里";
     }
     // 已经加入了。这一次没传成也不算失败，不然新旧编号就看不到了
-    let sent = exchange(store, &feishu, &config).unwrap_or_else(|e| e.to_string());
+    let sent = go(store, &config).unwrap_or_else(|e| e.to_string());
     Ok(format!("{said}\n{sent}"))
 }
 
 /// 传待传的，取新的
 pub fn sync(store: &mut Store, dir: &Path) -> Result<String> {
-    let config = Config::load(dir)?.filter(|c| !c.base.is_empty()).ok_or(NOT_YET)?;
-    if store.sync_status()?.is_none() {
-        return Err(NOT_YET.into());
-    }
+    let config = opened(store, dir)?;
     if config.off {
         return Ok("同步停着，改动先攒在这台。重新打开：pl sync on".into());
     }
     let Some(_lock) = lock(dir)? else { return Ok(BUSY.into()) };
-    let feishu = Feishu::new(&config.lark)?;
-    exchange(store, &feishu, &config)
+    go(store, &config)
+}
+
+/// 浮窗和主窗口到时候叫起来的。前一个还没跑完就排在它后面；刚同步过、又没有新改动，就什么也不做
+pub fn auto(store: &mut Store, dir: &Path) -> Result<String> {
+    if opened(store, dir)?.off {
+        return Ok(String::new());
+    }
+    let lock = File::create(dir.join("sync.lock"))?;
+    lock.lock()?;
+    // 排队的时候可能停掉了，也可能换了表格
+    let config = opened(store, dir)?;
+    if config.off || !store.sync_due()? {
+        return Ok(String::new());
+    }
+    go(store, &config)
+}
+
+fn opened(store: &Store, dir: &Path) -> Result<Config> {
+    Ok(Config::load(dir)?.filter(|c| !c.base.is_empty() && store.sync_status().is_ok_and(|s| s.is_some())).ok_or(NOT_YET)?)
+}
+
+/// 同步一次，记下结果，主窗口好告诉本人
+fn go(store: &mut Store, config: &Config) -> Result<String> {
+    let mut expired = false;
+    let done = Feishu::new(&config.lark).map_err(Into::into).and_then(|feishu| {
+        let said = exchange(store, &feishu, config);
+        expired = feishu.login_expired();
+        said
+    });
+    match done {
+        Ok(said) if expired => {
+            let words = format!("飞书登录过期了，现在用的是应用身份，会慢一些。有空运行：{LOGIN}");
+            store.sync_ended(&words, true)?;
+            Ok(format!("{said}。{words}"))
+        }
+        Ok(said) => {
+            store.sync_ended("", false)?;
+            Ok(said)
+        }
+        Err(e) => {
+            // 断网、飞书一时不答应，过一会儿自己会好，先不打扰
+            let passing = matches!(e.downcast_ref(), Some(Trouble::Offline | Trouble::Other(_)));
+            store.sync_ended(&e.to_string(), !passing)?;
+            let words = store.sync_note()?.words;
+            Err(if words.is_empty() { e } else { words.into() })
+        }
+    }
 }
 
 /// 停下或重新打开。停着的时候照样记下要传的，编号也照旧，重新打开就接着传
 pub fn switch(store: &Store, dir: &Path, off: bool) -> Result<String> {
-    let mut config = Config::load(dir)?.filter(|_| store.sync_status().is_ok_and(|s| s.is_some())).ok_or(NOT_YET)?;
+    let mut config = opened(store, dir)?;
     config.off = off;
     config.save(dir)?;
+    store.sync_ended(if off { "同步停着" } else { "" }, false)?;
     Ok(if off { "同步停下了。改动先攒在这台，重新打开后会接着传：pl sync on" } else { "同步重新打开了" }.into())
 }
 
@@ -204,11 +248,7 @@ fn exchange(store: &mut Store, feishu: &Feishu, config: &Config) -> Result<Strin
     let lines = store.outgoing()?;
     // 领编号的那种不用跟人说
     let sent = lines.iter().filter(|l| l.part == 1 && !l.is_chore()).count();
-    let left = |e: Trouble| match e {
-        Trouble::Offline if sent > 0 => format!("{e}。{sent} 次改动先留在这台，下次再传"),
-        _ => e.to_string(),
-    };
-    feishu.put(&config.base, &config.changes, &lines).map_err(left)?;
+    feishu.put(&config.base, &config.changes, &lines)?;
     let pulled = pull(store, feishu, config, &lines)?;
     match pulled.stop {
         Some(Stop::Newer) => return Err("别的 Mac 用了更新的版本，这台要更新 Plane Lite 才能接着同步。这台照常能记，改动都留着".into()),
@@ -219,10 +259,5 @@ fn exchange(store: &mut Store, feishu: &Feishu, config: &Config) -> Result<Strin
     let mut said: Vec<String> = vec![];
     said.extend((sent > 0).then(|| format!("传了 {sent} 次改动")));
     said.extend((pulled.others > 0).then(|| format!("收到 {} 次", pulled.others)));
-    let mut said = if said.is_empty() { "没有新的改动".to_string() } else { said.join("，") };
-    if feishu.login_expired() {
-        said += "。飞书登录过期了，这次用的是应用身份，会慢一些。有空运行：";
-        said += LOGIN;
-    }
-    Ok(said)
+    Ok(if said.is_empty() { "没有新的改动".into() } else { said.join("，") })
 }

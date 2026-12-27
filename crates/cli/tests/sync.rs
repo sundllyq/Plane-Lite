@@ -106,7 +106,7 @@ fn trouble_keeps_everything() {
 
     w.pl("a", &["add", "断网时记的"]);
     let (ok, said) = w.try_pl("a", &["sync"], "network");
-    assert!(!ok && said.contains("连不上飞书。1 次改动先留在这台，下次再传"), "{said}");
+    assert!(!ok && said.contains("连不上飞书，1 次改动等着传"), "{said}");
     // 登录过期：换成应用身份，照样传，并且说一声
     let (ok, said) = w.try_pl("a", &["sync"], "expired");
     assert!(ok && said.starts_with("传了 1 次改动。飞书登录过期了"), "{said}");
@@ -130,13 +130,63 @@ fn trouble_keeps_everything() {
     assert_eq!(w.pl("b", &["sync"]), "没有新的改动");
 }
 
+/// 假的飞书一共被叫了几次
+fn calls(w: &World) -> i64 {
+    let text = std::fs::read_to_string(w.0.join("feishu.json")).unwrap_or_default();
+    text.split_once("\"calls\":").map_or(0, |(_, rest)| rest.split([',', '}']).next().unwrap().parse().unwrap())
+}
+
+/// 浮窗和主窗口到时候叫起来的那种：没事不出声，也不去连飞书
+#[test]
+fn automatic() {
+    let w = World::new("auto");
+    w.pl("a", &["add", "甲"]);
+    assert!(!w.try_pl("a", &["sync", "--auto"], "").0, "还没打开");
+    w.pl("a", &["sync", "setup"]);
+    w.pl("b", &["sync", "join", URL]);
+    w.pl("b", &["sync", "--auto"]);
+    let was = calls(&w);
+    assert_eq!(w.pl("b", &["sync", "--auto"]), "");
+    assert_eq!(calls(&w), was, "刚同步过，不用再连");
+    w.pl("b", &["add", "自动传的"]);
+    assert_eq!(w.pl("b", &["sync", "--auto"]), "");
+    assert!(calls(&w) > was);
+    assert_eq!(w.pl("a", &["sync"]), "收到 1 次");
+
+    // 停着时不连，也不算出错
+    w.pl("a", &["sync", "off"]);
+    w.pl("a", &["add", "停着时记的"]);
+    let was = calls(&w);
+    assert_eq!((w.pl("a", &["sync", "--auto"]), calls(&w)), (String::new(), was));
+    w.pl("a", &["sync", "on"]);
+
+    // 几个同时叫起来：排着队来，一个没传完时又记的也不会漏
+    std::thread::scope(|s| {
+        for i in 0..6 {
+            let w = &w;
+            s.spawn(move || {
+                w.pl("a", &["add", &format!("同时记的 {i}")]);
+                w.pl("a", &["sync", "--auto"]);
+            });
+        }
+    });
+    assert_eq!(w.pl("a", &["sync"]), "没有新的改动");
+    w.pl("b", &["sync"]);
+    assert_eq!(w.pl("a", &["list", "--json"]), w.pl("b", &["list", "--json"]));
+
+    // 断网不在清单里说；要本人处理的才说，好了就不说了
+    w.pl("a", &["add", "断网"]);
+    assert!(!w.try_pl("a", &["sync", "--auto"], "network").0);
+    assert!(!w.pl("a", &["list"]).contains("同步："));
+    w.try_pl("a", &["sync"], "expired");
+    assert!(w.pl("a", &["list"]).contains("同步：飞书登录过期了"));
+    w.pl("a", &["sync"]);
+    assert!(!w.pl("a", &["list"]).contains("同步："));
+}
+
 /// 打开和加入都要好几步，在每一步断一次网，再来一次都要能接上
 #[test]
 fn cut_at_every_step() {
-    let calls = |w: &World| {
-        let text = std::fs::read_to_string(w.0.join("feishu.json")).unwrap_or_default();
-        text.split_once("\"calls\":").map_or(0, |(_, rest)| rest.split([',', '}']).next().unwrap().parse::<i64>().unwrap())
-    };
     for kind in ["cut", "lost"] {
         let mut stopped = 0;
         for step in 1..20 {

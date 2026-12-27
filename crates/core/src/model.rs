@@ -125,4 +125,15 @@ pub struct Snapshot {
     /// 最近做完的，最多 100 件
     pub done: Vec<Row>,
     pub done_counts: Vec<DoneCount>,
+    pub sync: SyncNote,
+}
+
+/// 几台 Mac 同步得怎么样。没打开同步，或者一切正常，就都是空的
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct SyncNote {
+    pub words: String,
+    /// 要本人处理。不用处理的只轻轻说一句
+    pub act: bool,
+    /// 没合上的改动，连内容一起
+    pub missed: Vec<String>,
 }

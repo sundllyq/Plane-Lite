@@ -35,6 +35,7 @@ export function Side({ app, snap }: { app: App; snap: Snapshot }) {
         {s.naming === 0 && <Naming was="" done={(name) => app.named(0, name)} />}
         {item('none', '没归项目', <span class="dot ring" />, count((t) => t.project_id === null))}
       </div>
+      {!snap.sync.act && snap.sync.words && <p class="syncing">{snap.sync.words}</p>}
     </nav>
   );
 }

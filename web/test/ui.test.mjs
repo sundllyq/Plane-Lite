@@ -15,6 +15,9 @@ const ROOT = join(import.meta.dirname, '../..');
 const BUILT = join(process.env.CARGO_TARGET_DIR ?? join(ROOT, 'target'), 'debug');
 const { CLAUDECODE: _, ...ENV } = process.env; // 默认算本人写的
 
+/** 只用假的 lark-cli。少了这一行会连上本人真的飞书 */
+const FAKE = { PL_LARK: join(BUILT, 'examples/fake_lark') };
+
 const FIRST = '月度最大需量的动态阈值寻优', FIX = '修复防逆流约束导致的求解不可行', PCS = '给 PCS 心跳超时加上重连', LIMIT = '功率斜率限制改成按站点配置';
 const NOTE = `把当月已出现的最高需量 \`P_md_hist\` 和**预测负荷**放进目标函数。
 
@@ -66,13 +69,13 @@ async function until(read, want, name) {
     if (isDeepStrictEqual(got, want)) return;
     await sleep(20);
   } while (Date.now() < end);
-  assert.deepEqual(got, want, name);
+  assert.deepEqual(got, want, ...(name ? [name] : []));
 }
 
 /** 准备好数据、预览服务和页面；t 结束时全部收拾掉 */
 async function start(t, browser) {
   const dir = mkdtempSync(join(tmpdir(), 'plane-ui-'));
-  const run = (env) => (...args) => execFileSync(join(BUILT, 'pl'), args, { env: { ...ENV, ...env, PL_DATA: dir }, encoding: 'utf8' });
+  const run = (env) => (...args) => execFileSync(join(BUILT, 'pl'), args, { env: { ...ENV, PL_DATA: dir, ...env }, encoding: 'utf8' });
   const pl = run({}), agent = run({ CLAUDECODE: '1' });
   const contexts = [];
   let server;
@@ -113,7 +116,9 @@ async function start(t, browser) {
     await f();
     broken = false;
   });
-  return { open, step, agent, errors };
+  /** 用假的飞书同步，dir 不同就是另一台 Mac */
+  const mac = (name, trouble = '') => run({ ...FAKE, FAKE_LARK: join(dir, 'feishu.json'), FAKE_LARK_TROUBLE: trouble, ...(name && { PL_DATA: join(dir, name) }) });
+  return { open, step, agent, errors, mac };
 }
 
 /** 页面上常用的读法和操作 */
@@ -329,6 +334,46 @@ describe('界面', { concurrency: 3 }, () => {
       await ui.says('删掉了“家”，里面的事还在');
       await until(() => p.textContent('h1'), '全部');
       assert.ok((await ui.mine()).includes('新标题'));
+    });
+    await step('页面没有报错', () => assert.deepEqual(errors, []));
+  });
+
+  it('同步的提示', async (t) => {
+    const { open, step, errors, mac } = await start(t, browser);
+    // 出错时退出码不为 0，这里只看界面
+    const quiet = (pl, ...args) => { try { pl(...args); } catch { /* 断网时就是会失败 */ } };
+    mac('')('sync', 'setup');
+    mac('b')('sync', 'join', 'https://fake/base/bas1');
+    const p = await open(), ui = on(p);
+
+    await step('一切正常时什么也不说', async () => {
+      assert.equal(await p.locator('.notice, .syncing').count(), 0);
+    });
+    await step('断网时，只在侧边栏底下轻轻说一句', async () => {
+      await p.keyboard.type('断网时记的');
+      await p.keyboard.press('Enter');
+      quiet(mac('', 'network'), 'sync', '--auto');
+      await until(() => ui.texts('.syncing'), ['连不上飞书，1 次改动等着传']);
+      assert.equal(await p.locator('.notice').count(), 0);
+    });
+    await step('要本人处理的，写在清单上面；好了自己消失', async () => {
+      mac('', 'expired')('sync');
+      await until(async () => (await ui.texts('.notice p'))[0]?.startsWith('飞书登录过期了'), true);
+      assert.equal(await p.locator('.syncing').count(), 0);
+      mac('')('sync');
+      await until(() => p.locator('.notice, .syncing').count(), 0);
+    });
+    await step('没合上的一直在，看过才清掉', async () => {
+      mac('b')('sync');
+      mac('b')('rm', '7');
+      mac('b')('sync');
+      mac('')('set', '7', '--note', '写了半天');
+      mac('')('sync');
+      await until(async () => (await ui.texts('.notice li')).length, 1);
+      assert.match((await ui.texts('.notice li'))[0], /#7 已经在别的 Mac 上删掉了.*写了半天/s);
+      await p.click('.notice .link');
+      await until(() => p.locator('.notice').count(), 0);
+      assert.equal(mac('')('sync').trim(), '没有新的改动');
     });
     await step('页面没有报错', () => assert.deepEqual(errors, []));
   });

@@ -5,6 +5,7 @@
 //! 合并时先收起待传的，按编号合进新的，再把待传的放回去。
 
 use crate::error::{Error, Result};
+use crate::model::SyncNote;
 use crate::store::{Store, UNDOABLE};
 use rusqlite::fallible_streaming_iterator::FallibleStreamingIterator;
 use rusqlite::hooks::Action;
@@ -119,6 +120,26 @@ pub struct SyncStatus {
     pub missed: Vec<String>,
 }
 
+/// 刚同步过，又没有新改动，就先不同步
+const REST: i64 = 30;
+/// 过一会儿自己会好的问题，拖了这么久还没好，就要本人看看
+const TOO_LONG: i64 = 24 * 3600;
+
+/// 上一次同步是什么时候开始的，传到第几次改动
+#[derive(Serialize, Deserialize)]
+struct Tried {
+    at: String,
+    upto: i64,
+}
+
+/// 上一次同步出的问题
+#[derive(Default, Serialize, Deserialize)]
+struct Trouble {
+    words: String,
+    act: bool,
+    since: String,
+}
+
 /// 待传的一次改动
 struct Pending {
     n: i64,
@@ -204,6 +225,44 @@ impl Store {
             waiting: self.db.query_row("SELECT count(*) FROM outbox", [], |r| r.get(0))?,
             missed,
         }))
+    }
+
+    /// 自动同步时，这一次要不要真的跑：有没传过的新改动，或者离上次有一会儿了
+    pub fn sync_due(&self) -> Result<bool> {
+        let Some(tried) = self.known::<Tried>("tried")? else { return Ok(true) };
+        let sent: i64 = self.known("sent")?.unwrap_or(0);
+        // 电脑的时间可能往回调过
+        Ok(sent > tried.upto || self.seconds_since(&tried.at).abs() >= REST)
+    }
+
+    /// 同步完了，记下出了什么问题；没有就写空的。`act` 是要本人处理的
+    pub fn sync_ended(&self, words: &str, act: bool) -> Result<()> {
+        let old: Trouble = self.known("trouble")?.unwrap_or_default();
+        if old.words == words && old.act == act {
+            return Ok(());
+        }
+        let since = if old.words.is_empty() { self.stamp() } else { old.since };
+        self.keep("trouble", &Trouble { words: words.into(), act, since })?;
+        crate::notify::post();
+        Ok(())
+    }
+
+    /// 给主窗口和 `pl list` 看的
+    pub fn sync_note(&self) -> Result<SyncNote> {
+        let Some(status) = self.sync_status()? else { return Ok(SyncNote::default()) };
+        let trouble: Trouble = self.known("trouble")?.unwrap_or_default();
+        let act = !trouble.words.is_empty() && (trouble.act || self.seconds_since(&trouble.since) >= TOO_LONG);
+        let left: i64 = self.db.query_row("SELECT count(*) FROM outbox WHERE body <> ?1", [RANGE], |r| r.get(0))?;
+        let words = match (trouble.words, left) {
+            (words, _) if words.is_empty() || trouble.act => words,
+            (words, 0) => if act { words } else { String::new() },
+            (words, left) => format!("{words}，{left} 次改动等着传"),
+        };
+        Ok(SyncNote { words, act, missed: status.missed })
+    }
+
+    fn seconds_since(&self, at: &str) -> i64 {
+        at.parse::<jiff::Timestamp>().map_or(i64::MAX, |at| self.now().timestamp().as_second() - at.as_second())
     }
 
     /// 新的一行用什么编号。没打开同步时返回空，由数据库自己编
@@ -318,7 +377,11 @@ impl Store {
             created_at: p.created_at.clone(),
             body: p.body.clone(),
         };
-        Ok(self.waiting()?.iter().flat_map(|p| line(p).split()).collect())
+        // 先看传到第几次，再取内容。中间正好又改了的，下一次还会再传，不会漏
+        let upto = self.known("sent")?.unwrap_or(0);
+        let lines = self.waiting()?.iter().flat_map(|p| line(p).split()).collect();
+        self.keep("tried", &Tried { at: self.stamp(), upto })?;
+        Ok(lines)
     }
 
     /// 传出去的这几行里，还有没有没读回来的
@@ -332,7 +395,9 @@ impl Store {
 
     /// 没合上的看过了，清掉
     pub fn forget_missed(&mut self) -> Result<usize> {
-        Ok(self.db.execute("DELETE FROM missed", [])?)
+        let n = self.db.execute("DELETE FROM missed", [])?;
+        crate::notify::post();
+        Ok(n)
     }
 
     // ---------------------------------------------------------------- 合进来

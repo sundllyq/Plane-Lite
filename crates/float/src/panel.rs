@@ -5,6 +5,7 @@ use objc2::runtime::{AnyObject, ProtocolObject, Sel};
 use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::*;
 use objc2_foundation::*;
+use plane_core::auto::Auto;
 use plane_core::{Op, Store};
 use std::cell::{Cell, RefCell};
 
@@ -80,6 +81,7 @@ pub struct Ui {
     field: Retained<NSTextField>,
     delegate: Retained<Delegate>,
     store: RefCell<Option<Store>>,
+    auto: Auto,
     /// 画出来的标签、名单和提示，每次重画
     drawn: RefCell<Vec<Retained<NSBox>>>,
     /// 标签对应的键，点掉时用
@@ -117,7 +119,7 @@ fn at_query(head: &str) -> Option<&str> {
     (!mail && !query.contains(|c: char| c.is_whitespace() || "，,。；;、".contains(c))).then_some(query)
 }
 
-pub fn build(mtm: MainThreadMarker) {
+pub fn build(mtm: MainThreadMarker, auto: Auto) {
     let size = rect(0.0, 0.0, W, H);
     let style = NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel;
     let panel: Retained<Panel> =
@@ -147,7 +149,7 @@ pub fn build(mtm: MainThreadMarker) {
     back.addSubview(&field);
 
     let ui = Ui {
-        mtm, panel, back, field, delegate,
+        mtm, panel, back, field, delegate, auto,
         store: None.into(), drawn: vec![].into(), keys: vec![].into(), mute: vec![].into(), names: vec![].into(),
         hi: Cell::new(0), trouble: String::new().into(), turn: Cell::new(0),
     };
@@ -186,6 +188,7 @@ impl Ui {
         self.panel.makeKeyWindow();
         self.panel.makeFirstResponder(Some(&self.field));
         self.caret_to(usize::MAX);
+        self.auto.look();
     }
 
     pub fn hide(&self) {

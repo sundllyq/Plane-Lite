@@ -5,6 +5,7 @@ import { Board, List } from './list';
 import { Menu, placeMenu, type Item, type MenuState } from './menu';
 import { tint } from './parts';
 import { Side } from './side';
+import { Notice } from './sync';
 import { composing, given, plusDays, shownIn, weekday, type Detail, type Op, type Reply, type Row, type Snapshot, type State } from './types';
 
 interface Over { side?: string; col?: string; before?: number; hand?: boolean }
@@ -97,6 +98,7 @@ export class App extends Component<{ snap: Snapshot }, S> {
     this.queue = job;
     return job;
   };
+  forget = () => { this.queue = this.queue.then(async () => this.reload(await bridge.forgetMissed())).catch((e) => this.say(String(e))); };
   undo = (id: number | null) => { void this.run({ op: 'undo', id }, { linger: new Map() }); };
   say(text: string, undo: number | null = null) {
     this.setState({ hud: { text, undo } });
@@ -335,6 +337,7 @@ export class App extends Component<{ snap: Snapshot }, S> {
           <div class="capture-wrap"><Capture app={this} snap={snap} /></div>
           <div class="scroll" ref={this.scroll}>
             <div class={'page' + (board ? ' wide' : '')}>
+              <Notice app={this} sync={snap.sync} />
               <div class="count"><span>{left} 件事{snap.sorted && '，' + snap.sorted}</span><button type="button" class="link" onClick={() => this.run({ op: 'resort' })}>重新排</button></div>
               {board ? <Board app={this} snap={snap} /> : <List app={this} snap={snap} />}
             </div>

@@ -1,6 +1,7 @@
 //! Plane Lite 的全部规则：认话、排先后、读写、撤销。
 //! 主窗口、命令行和浮窗都只调用这里，不各写一份。
 
+pub mod auto;
 mod error;
 mod model;
 pub mod notify;

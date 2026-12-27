@@ -267,6 +267,7 @@ impl Store {
             open: self.open_rows()?,
             done: self.rows("WHERE i.state = 'done' ORDER BY i.done_at DESC, i.id DESC LIMIT ?1", [DONE_SHOWN])?,
             done_counts,
+            sync: self.sync_note()?,
         })
     }
 
