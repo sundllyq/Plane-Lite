@@ -67,7 +67,7 @@ PL_DATA=/tmp/pl-dev cargo run -p plane-core --example dev_server   # 打开 http
 - [ ] 在两台真的 Mac 上各记几件，其中一台先断网再记，连上后两边都能看到，中间不用手动运行 `pl sync`。
 - [ ] 一台上改了，切到另一台的主窗口，或者叫出浮窗，几秒后能看到。
 - [ ] 在公司网络里试一次。
-- [ ] 第二台 Mac 的 `lark-cli whoami` 里，`appId` 和第一台一样。不一样的话，登录过期时换应用身份可能写不进去。
+- [x] 第二台 Mac 的 `lark-cli whoami` 里，`appId` 和第一台一样。不一样的话，登录过期时换应用身份可能写不进去。
 
 ## 4. 用满一周，再决定下一步
 
