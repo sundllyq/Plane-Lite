@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plane Lite：想到什么，先贴冰箱上</title>
+<meta name="description" content="放在 Mac 里的一扇冰箱门。一句话贴上去，它替你认出时间和人、排好先后，一直留到你做完。">
+<meta property="og:title" content="Plane Lite：想到什么，先贴冰箱上">
+<meta property="og:description" content="给一个人和他的 AI 助手用的 Mac 清单，开源。">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23bfd8cf'/%3E%3Cpath d='M7 9h18v17H7z' fill='%23ffe07a'/%3E%3Ccircle cx='16' cy='9' r='4' fill='%235856d6'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="page/style.css">
+</head>
+<body>
+
+<header class="top">
+  <a class="brand" href="#top"><i></i>Plane Lite</a>
+  <nav aria-label="页面目录">
+    <a href="#why">为什么做</a><a href="#read">它怎么想</a><a href="#inside">里面什么样</a><a href="#use">怎么用</a><a href="#get">装一个</a>
+  </nav>
+</header>
+
+<main id="top">
+
+<section class="door hero">
+  <div class="handle" aria-hidden="true"></div>
+  <div class="wrap">
+    <h1>想到什么，<br>先贴冰箱上。</h1>
+    <p class="lead">Plane Lite 就是放在 Mac 里的那扇冰箱门。一句话贴上去，它替你认出时间和人、排好先后，一直留到你做完。</p>
+
+    <form class="capture" id="capture" autocomplete="off">
+      <span class="plus" aria-hidden="true">+</span>
+      <input id="say" type="text" aria-label="想到什么，写下来" placeholder="想到什么，写下来" maxlength="60" enterkeyhint="done">
+      <span class="chips" id="chips"></span>
+      <button class="stick" type="submit">贴上去</button>
+    </form>
+    <p class="tries">不知道写什么？试试
+      <button type="button" data-say="周五前问一下报表的口径">周五前问一下报表的口径</button>
+      <button type="button" data-say="@周工 明天给样例">@周工 明天给样例</button>
+      <button type="button" data-say="约牙医">约牙医</button>
+    </p>
+
+    <p class="told" id="told" role="status">黄纸条是我来做，蓝纸条是交给别人。磁贴的颜色是项目。</p>
+    <ul class="notes" id="notes" aria-label="冰箱门上的纸条"></ul>
+  </div>
+</section>
+
+<section id="why">
+  <div class="wrap">
+    <h2>最怕的不是事多，是漏了一件</h2>
+    <div class="prose">
+      <p>开会、写东西、聊天的时候，脑子里会突然冒出一句“对了，还得……”。它来得快，走得也快。</p>
+      <p>Plane Lite 就是这么来的：想到了一件事，没记，后来漏了。当时只要两秒钟能记下来，就不会漏。</p>
+    </div>
+
+    <div class="race">
+      <h3>常见的任务软件，要走这么多步</h3>
+      <ol class="fade">
+        <li><span>给小林回电话</span>切过去</li>
+        <li><span>给小林回电话</span>点新建</li>
+        <li><span>给小林回电话</span>选项目</li>
+        <li><span>给小林回电话</span>选优先级</li>
+        <li><span>给小林回电话</span>填日期</li>
+        <li><span>刚才要记什么来着？</span>保存</li>
+      </ol>
+      <h3>Plane Lite 只有三个动作</h3>
+      <ol class="fade keep">
+        <li><span><kbd>⌥</kbd><kbd>空格</kbd></span>叫出来</li>
+        <li><span>给小林回电话</span>写一句</li>
+        <li><span><kbd>↵</kbd></span>回车，回去接着忙</li>
+      </ol>
+    </div>
+
+    <p class="prose">这个项目自己也绕过弯：一开始想给 2 到 8 人的小团队做一个轻量的任务工具，后来发现，真正缺的只是一个“记得住”的地方。于是砍掉大半，只给<b>一个人和他的 AI 助手</b>用。</p>
+  </div>
+</section>
+
+<section id="read" class="tint">
+  <div class="wrap">
+    <h2>你说人话，它自己拆</h2>
+    <p class="prose">不用填表。你写一整句，它像拆快递一样，把时间、人和项目挑出来，剩下的就是那件事。挑一句看看：</p>
+    <div class="picks" id="picks" role="group" aria-label="挑一句话"></div>
+    <div class="split">
+      <p class="sentence" id="sentence"></p>
+      <dl class="slots" id="slots"></dl>
+      <p class="because" id="because" role="status"></p>
+    </div>
+    <p class="prose">拆错了，点一下标签就去掉。原话会一直留底，不会因为拆错就找不回来。</p>
+  </div>
+</section>
+
+<section class="door">
+  <div class="wrap two">
+    <div>
+      <h2>谁先谁后，它说得出理由</h2>
+      <ol class="rules">
+        <li>手上正在做的，放最前面。</li>
+        <li>有时间的，近的在前。</li>
+        <li>要等另一件事的，排到那件事后面。</li>
+        <li>没定时间的放最后，但一直贴着，不会被收走。</li>
+      </ol>
+      <p>你亲手挪过的，就当按了图钉，再怎么排都不动。</p>
+      <p>想排得更聪明，就跟 Claude 这样的 AI 助手说“帮我排一下”，它会看完整张清单再排，还会写上理由。</p>
+    </div>
+    <div class="sorter">
+      <div class="bar">
+        <button type="button" class="go" id="sort">排一下</button>
+        <button type="button" id="mess">打乱</button>
+        <span>点圆圈是做完，点图钉是别动它</span>
+      </div>
+      <ol id="strips"></ol>
+      <p class="told" id="sorted" role="status">现在是乱的，按“排一下”。</p>
+    </div>
+  </div>
+</section>
+
+<section id="inside" class="inside">
+  <div class="wrap">
+    <h2>打开冰箱，看看里面</h2>
+    <p class="prose">里面其实是三盏灯和一个抽屉。灯越大，占的内存越多，所以大灯只在你开门时才亮。</p>
+
+    <div class="lamps">
+      <figure>
+        <div class="glow"><i style="--mb:17" class="night"></i></div>
+        <figcaption><b>小夜灯</b><small>浮窗，约 17 MB</small>一直亮着，按 <kbd>⌥</kbd><kbd>空格</kbd> 就应声。它必须省电，所以单独做成一个小程序。</figcaption>
+      </figure>
+      <figure>
+        <div class="glow"><i style="--mb:120" class="big"></i></div>
+        <figcaption><b>冰箱灯</b><small>主窗口，约 120 MB</small>开门才亮，关门就灭。看清单、拆步骤都在这里，关掉后内存全部还给电脑。</figcaption>
+      </figure>
+      <figure>
+        <div class="glow"><i style="--mb:5" class="torch"></i></div>
+        <figcaption><b>手电筒</b><small>命令行 pl，约 5 MB，用完就关</small>给 AI 助手和脚本用的。照一下，贴一张，马上关掉，平时不占地方。</figcaption>
+      </figure>
+    </div>
+    <div class="drawer">
+      <b>抽屉</b>
+      <p>三盏灯照着同一个抽屉：你电脑上的一个数据库文件 <code>plane.db</code>。从哪儿贴的纸条，都进这里。不打开同步，它就完全不联网。</p>
+    </div>
+
+    <div class="tricks">
+      <div><h3>没有服务员</h3><p>很多软件中间站着个服务员（后台服务），他不在，你就点不了单。这里谁来都是自己往门上贴，所以不会碰到“服务没开，记不了”。</p></div>
+      <div><h3>一次只让一个人贴</h3><p>你和 AI 助手同时来，也是一个贴完另一个再贴。试过 20 个同时记，一件不少。</p></div>
+      <div><h3>门上有录像</h3><p>每次改动都录下“从什么变成什么”。按 <kbd>⌘</kbd><kbd>Z</kbd> 就是倒着放一遍，最近 200 次都能倒回去，所以删除也不用再三确认。</p></div>
+      <div><h3>贴一张，比眨眼快</h3><p>从启动到写进硬盘约 16 毫秒。眨一次眼至少要 100 毫秒，够贴六张。</p></div>
+    </div>
+    <p class="made">用 Rust 写成，主窗口是 Tauri 2 加 Preact，数据存在 SQLite。认话和排序的规则只写了一份，三个程序共用。</p>
+  </div>
+</section>
+
+<section class="night-sky">
+  <div class="wrap">
+    <h2>两台 Mac，靠一个信箱对齐</h2>
+    <p class="prose">每台 Mac 都有自己完整的一扇门。改了什么，就写封信投进信箱；另一台按信上的号码一封封照做，最后两扇门一模一样。断网也不怕，信先攒着，连上再寄。</p>
+    <div class="mail" id="mail"></div>
+    <p class="prose">信箱是一张飞书多维表格，默认不打开，要自己开。两件事先说清楚：信的内容不加密，能打开那张表格的人都看得到；截图现在还不会传。</p>
+  </div>
+</section>
+
+<section id="use">
+  <div class="wrap">
+    <h2>怎么用</h2>
+
+    <div class="use">
+      <div><h3>记</h3><p>在哪个 App 里都行。按 <kbd>⌥</kbd><kbd>空格</kbd>，写一句，回车。输入框自己消失，你接着干刚才的事。</p><p>还没写完就被叫走？话会留在框里，下次叫出来还在。</p></div>
+      <div class="desk" role="img" aria-label="示意图：在别的 App 上面叫出的输入框，写着“周五前问一下报表的口径”，右边认出了周五和数据看板">
+        <i></i><i></i><i></i><i></i>
+        <div class="float"><span>+</span>周五前问一下报表的口径<em>周五</em><em>数据看板</em></div>
+      </div>
+    </div>
+
+    <div class="use">
+      <div><h3>看</h3><p>早上打开，从第一行做起就行。“我来做”和“交给别人”分开放，到时间还没给的，清单上会写一句“该问了”。</p><p>觉得顺序不对，直接拖。</p></div>
+      <img src="images/list.png" width="2000" height="1360" loading="lazy" alt="Plane Lite 的清单：没做完的事分成“我来做”和“交给别人”两段，按先后排好">
+    </div>
+
+    <div class="use">
+      <div><h3>做</h3><p>点开一件，才有深度：写备注、贴截图、拆步骤、记进展。平时这些都藏着，不来烦你。</p><p>做完点一下圆圈。有别的事在等它，会告诉你哪件可以开始了。</p></div>
+      <img src="images/item.png" width="2000" height="1360" loading="lazy" alt="点开一件事，里面有进展、时间、项目、备注、步骤和过程记录">
+    </div>
+
+    <div class="use">
+      <div><h3>让 AI 助手代劳</h3><p>在终端里跟 Claude Code 干活时，不用切出去，顺嘴说一句就行。它记的都会署名，和你自己写的分得开。</p><p>给它的说明里写好了：你没开口，就不把事标成做完，也不删。</p></div>
+      <div class="term" aria-label="示意：在终端里和 AI 助手的对话">
+        <p class="me">记一下，周五前问一下报表的口径</p>
+        <p>记下了，周五要，归到数据看板，编号 #5。接着改刚才的代码。</p>
+        <p class="me">今天先做什么</p>
+        <p>先做这三件：<br>1. 官网首页的标题换成一句话说清楚。做完它，“落地页加上常见问题”才能开始<br>2. 报表导出时少了最后一行，明天要<br>3. 落地页加上常见问题，周三要<br>后面还有 3 件。</p>
+        <p class="me">#1 备选标题写好了两个</p>
+        <p>记进 #1 的过程里了。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="door last" id="get">
+  <div class="wrap">
+    <h2>故意没做的</h2>
+    <p class="cuts"><s>优先级</s><s>标签</s><s>账号</s><s>必填项</s><s>自定义状态</s><s>多人协作</s></p>
+    <p class="prose">加功能前先问一句：它帮的是“记”，还是“做”？会让“记”多一步的，就不加。</p>
+    <h2 class="now">装一个试试</h2>
+    <p class="prose">需要 Apple 芯片的 Mac，macOS 14.5 以上。打开“终端”，贴上这一行，按回车。以后更新也是它。</p>
+    <div class="cmd"><code id="cmd">curl -fsSL https://raw.githubusercontent.com/sundllyq/Plane-Lite/main/scripts/install.sh | zsh</code><button type="button" id="copy">复制</button></div>
+    <p class="prose">装好后按 <kbd>⌥</kbd><kbd>空格</kbd>，写一句，回车。看到“记下了”就成了。接 AI 助手、几台 Mac 同步、卸载，都写在<a href="https://github.com/sundllyq/Plane-Lite/blob/main/docs/getting-started.md">安装和使用</a>里。</p>
+    <p class="prose">它是开源的，<a href="https://github.com/sundllyq/Plane-Lite">代码在 GitHub 上</a>，可以随便看、随便改。</p>
+  </div>
+</section>
+
+</main>
+
+<footer><div class="wrap">Plane Lite 是个人项目，最初受 <a href="https://plane.so">Plane</a> 启发，不是它的官方产品。页面上的事和人名都是编的。</div></footer>
+
+<script src="page/read.js"></script>
+<script src="page/app.js"></script>
+</body>
+</html>

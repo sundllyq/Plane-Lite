@@ -38,6 +38,16 @@ PL_DATA=/tmp/pl-dev cargo run -p plane-core --example dev_server   # 打开 http
 
 安装脚本自己的测试是 `scripts/test-install.sh dist`，全在临时目录里，不碰正在用的 App。
 
+### 介绍页
+
+`docs/index.html` 是给没用过的人看的，网址是 <https://sundllyq.github.io/Plane-Lite/>。GitHub Pages 发布的是 `main` 的 `docs/` 目录，合并后自己更新。`docs/.nojekyll` 是让它原样发布，不要删。
+
+- 直接用浏览器打开 `docs/index.html` 就能看，不用打包。
+- 整页只用“冰箱门”一个比方：黄纸条是我来做，蓝纸条是交给别人，磁贴的颜色是项目，三盏灯是三个程序。加内容时接着用，不要另起一个。
+- 页面里的事和人名都是编的，不要放真的。
+- 内存、速度这些数来自[技术选择和实测](./tech-decisions.md)，那边重新量了，这里要跟着改。
+- 改了认话或排先后的规则，`docs/page/read.js` 要跟着改。
+
 ## 3. 验收
 
 ### 能装

@@ -59,6 +59,7 @@ PL_DATA=/tmp/pl-dev cargo run -p pl -- list
 | `web/test/ui.test.mjs` | 界面测试，用本机的 Chrome 跑 |
 | `scripts/` | `check.sh` 提交前的检查，`build.sh` 打包，`install.sh` 安装和更新（别的 Mac 从 GitHub 直接运行它），`test-install.sh` 测安装，`release.sh` 发一版到 GitHub |
 | `docs/` | 安装和使用（给用的人看）、需求、架构、命令行、界面、开发、技术选择各一篇，`exec-plans/` 是执行计划 |
+| `docs/index.html`、`docs/page/` | 给外人看的介绍页，由 GitHub Pages 从 `main` 的 `docs/` 直接发布，不用打包。`page/read.js` 是认话和排先后的演示版，照 `parse.rs`、`order.rs` 写的，不进 App |
 | `.claude/rules/` | 改某一块时要守的规则，见第 7 节 |
 | `prototype/index.html` | 旧方向的原型，和现在的需求不一致，不要照着它做 |
 
@@ -68,7 +69,7 @@ PL_DATA=/tmp/pl-dev cargo run -p pl -- list
 
 ## 4. 哪里都不能破的几条
 
-- **规则只在 `core` 里写一份。** 认时间、认人、排先后、写理由都在那里，要显示的内容也已经算好。界面和命令行不要自己再推断。
+- **规则只在 `core` 里写一份。** 认时间、认人、排先后、写理由都在那里，要显示的内容也已经算好。界面和命令行不要自己再推断。唯一的例外是介绍页的演示 `docs/page/read.js`，改了规则要跟着改它。
 - **改动都走 `Store::run`。** 绕开它直接写库，就撤销不了，别的窗口也看不到。
 - **记一件事不能失败。** 项目名不存在、日期写错，都照样记下。真没写成功时，原话要留在输入框里，或由 `pl` 打印出来。
 - **本人挪过的事（`pinned`），重新排时不动**，不管是按内置规则还是由 Agent 排。
@@ -91,6 +92,7 @@ PL_DATA=/tmp/pl-dev cargo run -p pl -- list
 | 改浮窗 | [技术选择和实测](docs/tech-decisions.md)里讲浮窗的两节 |
 | 换技术、加依赖、动性能 | [技术选择和实测](docs/tech-decisions.md) |
 | 几台 Mac 同步 | [计划](docs/exec-plans/active/2026-12-26-multi-mac-sync.md)、[架构与数据](docs/architecture.md)的“几台 Mac 同步”、[技术选择和实测](docs/tech-decisions.md)的“几台 Mac 怎么同步” |
+| 改介绍页 | [开发与进度](docs/development.md)的“介绍页” |
 | 改安装、打包，或者发版 | [开发与进度](docs/development.md)的“发一版”、[安装和使用](docs/getting-started.md) |
 | 看现在做到哪了 | `/progress`，或者 [执行计划](docs/exec-plans/README.md) 和[开发与进度](docs/development.md)的“验收” |
 
