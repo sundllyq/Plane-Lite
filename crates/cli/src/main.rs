@@ -196,7 +196,11 @@ fn run(args: &mut Vec<String>) -> Result<(), Fail> {
 
 fn sync(store: &mut Store, args: &mut Vec<String>) -> Result<(), Fail> {
     let dir = Store::default_dir();
-    let name = flag(args, "--name")?;
+    let (name, auto) = (flag(args, "--name")?, switch(args, "--auto"));
+    if auto {
+        nothing_left(args)?;
+        return Ok(drop(plane_sync::auto(store, &dir)?));
+    }
     let sub = if args.is_empty() { String::new() } else { args.remove(0) };
     let url = (sub == "join" && !args.is_empty()).then(|| args.remove(0));
     nothing_left(args)?;
@@ -284,6 +288,12 @@ fn print_list(s: &Snapshot, view: &str, done: bool, json: bool) -> Result<(), Fa
     }
     if rows.is_empty() {
         println!("{}", if done { "还没有做完的" } else { "都做完了" });
+    }
+    if s.sync.act {
+        println!("同步：{}", s.sync.words);
+    }
+    if !s.sync.missed.is_empty() {
+        println!("同步：有 {} 条没合上，运行 pl sync 看是哪几条", s.sync.missed.len());
     }
     Ok(())
 }

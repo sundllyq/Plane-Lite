@@ -6,6 +6,7 @@ use objc2::runtime::AnyObject;
 use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSControlStateValueOff, NSControlStateValueOn, NSImage, NSMenu, NSMenuItem, NSStatusBar};
 use objc2_foundation::{NSObject, NSString};
+use plane_core::auto::Auto;
 use plane_core::Store;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -61,7 +62,7 @@ pub fn main() {
     let mtm = MainThreadMarker::new().expect("从主线程启动");
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
-    panel::build(mtm);
+    panel::build(mtm, Auto::start());
 
     let keys = GlobalHotKeyManager::new().ok();
     let hot = HotKey::new(Some(Modifiers::ALT), Code::Space);

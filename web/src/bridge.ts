@@ -19,6 +19,9 @@ export const snapshot = () => call<Snapshot>('snapshot');
 export const detail = (id: number) => call<Detail>('detail', { id });
 export const chips = (text: string, mute: string[]) => call<Chip[]>('chips', { text, mute });
 
+/** 没合上的看过了，清掉 */
+export const forgetMissed = () => call<Snapshot>('forget_missed');
+
 export async function saveImage(file: Blob): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (tauri) return tauri.core.invoke<string>('save_image', bytes);
@@ -47,11 +50,13 @@ export function onChange(f: () => void) {
     return;
   }
   let last = -1;
-  setInterval(async () => {
+  const look = async () => {
     const n = await call<number>('changes').catch(() => last);
     if (last >= 0 && n !== last) f();
     last = n;
-  }, 1000);
+  };
+  void look();
+  setInterval(look, 1000);
 }
 
 /** 要关窗口了：先把没存的存好，再说可以关 */

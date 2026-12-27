@@ -12,7 +12,10 @@ export interface Detail extends Row { note: string; raw_text: string; steps: Ste
 export interface Snapshot {
   today: string; sorted: string; projects: Project[]; people: Person[]; open: Row[]; done: Row[];
   done_counts: { project_id: number | null; given: boolean; count: number }[];
+  sync: SyncNote;
 }
+/** 几台 Mac 同步得怎么样；一切正常就都是空的 */
+export interface SyncNote { words: string; act: boolean; missed: string[] }
 export interface Chip { key: string; text: string; hint: string }
 export interface Reply { message: string; undo: number | null; id: number | null; item: Row | null }
 export type Op = { op: string; [k: string]: unknown };

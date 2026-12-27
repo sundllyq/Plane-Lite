@@ -48,7 +48,7 @@ PL_DATA=/tmp/pl-dev cargo run -p pl -- list
 
 | 路径 | 管什么 |
 | :--- | :--- |
-| `crates/core/` | 全部规则和数据。`parse.rs` 认时间、人和项目；`order.rs` 排先后；`op.rs` 能做的全部改动；`store.rs` 建表、升级、读写、撤销、截图、备份；`sync.rs` 几台 Mac 同步里不联网的部分；`model.rs` 给界面和命令行的数据；`words.rs` 给人看的短句；`notify.rs` 改动通知；`error.rs` 错误和说法 |
+| `crates/core/` | 全部规则和数据。`parse.rs` 认时间、人和项目；`order.rs` 排先后；`op.rs` 能做的全部改动；`store.rs` 建表、升级、读写、撤销、截图、备份；`sync.rs` 几台 Mac 同步里不联网的部分；`auto.rs` 什么时候自动同步；`model.rs` 给界面和命令行的数据；`words.rs` 给人看的短句；`notify.rs` 改动通知；`error.rs` 错误和说法 |
 | `crates/core/tests/` | `store.rs` 读写、撤销、升级、先后的测试；`sync.rs` 同步的测试，信箱是假的。认话和先后规则的测试写在各自的源文件里 |
 | `crates/core/examples/dev_server.rs` | 开发时用浏览器预览界面，界面测试也走它。不进 App |
 | `crates/sync/` | 同步里联网的部分，只有 `pl` 用。`lib.rs` 什么时候传和取、出了问题怎么说；`feishu.rs` 用 `lark-cli` 读写飞书表格 |

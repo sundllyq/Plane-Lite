@@ -1,4 +1,5 @@
 //! 主窗口。打开时才有这个程序，关掉窗口就整个退出，不占内存。
+use plane_core::auto::Auto;
 use plane_core::{Chip, Detail, Op, Snapshot, Store};
 use serde_json::{json, Value};
 use std::sync::{Mutex, MutexGuard};
@@ -49,6 +50,14 @@ fn save_image(data: State<Data>, request: ipc::Request) -> Said<String> {
     data.store().save_image(bytes).map_err(words)
 }
 
+/// 没合上的看过了，清掉。只是本机的提醒，不用传，也不进撤销
+#[tauri::command(async)]
+fn forget_missed(data: State<Data>) -> Said<Snapshot> {
+    let mut store = data.store();
+    store.forget_missed().map_err(words)?;
+    store.snapshot().map_err(words)
+}
+
 /// 只打开网页链接，用系统默认的浏览器
 #[tauri::command(async)]
 fn open_link(url: String) -> Said<()> {
@@ -77,7 +86,7 @@ fn main() {
             }
         }))
         .manage(Data(Mutex::new(store)))
-        .invoke_handler(tauri::generate_handler![run, snapshot, detail, chips, save_image, open_link, goodbye])
+        .invoke_handler(tauri::generate_handler![run, snapshot, detail, chips, save_image, forget_missed, open_link, goodbye])
         .register_uri_scheme_protocol("upload", |ctx, request| {
             let name = request.uri().path().trim_start_matches('/').to_string();
             let found = ctx.app_handle().state::<Data>().store().read_image(&name);
@@ -97,11 +106,14 @@ fn main() {
         })
         .setup(|app| {
             let window = open_window(app.handle())?;
-            window.clone().on_window_event(move |event| {
-                if let WindowEvent::CloseRequested { api, .. } = event {
+            let auto = Auto::start();
+            window.clone().on_window_event(move |event| match event {
+                WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
                     leave(&window);
                 }
+                WindowEvent::Focused(true) => auto.look(),
+                _ => {}
             });
             watch(app.handle().clone());
             start_float();
@@ -185,11 +197,13 @@ fn start_float() {
     let app = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join("Library/Plane Lite Float.app")));
     if let Some(app) = app.filter(|p| p.exists()) {
         let mut open = std::process::Command::new("/usr/bin/open");
-        // 换了数据目录时，两边要用同一个
-        if let Some(dir) = std::env::var_os("PL_DATA") {
-            let mut pair = std::ffi::OsString::from("PL_DATA=");
-            pair.push(dir);
-            open.arg("--env").arg(pair);
+        // 开发时换了数据目录、用假的 lark-cli，两边要一样
+        for key in ["PL_DATA", "PL_LARK"] {
+            if let Some(value) = std::env::var_os(key) {
+                let mut pair = std::ffi::OsString::from(format!("{key}="));
+                pair.push(value);
+                open.arg("--env").arg(pair);
+            }
         }
         std::thread::spawn(move || open.arg("-g").arg(app).status());
     }

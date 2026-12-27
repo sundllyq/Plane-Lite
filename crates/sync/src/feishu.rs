@@ -4,15 +4,19 @@ use plane_core::Line;
 use serde_json::{json, Value};
 use std::cell::Cell;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{channel, Receiver};
+use std::time::{Duration, Instant};
 
 /// 一次请求最多写几行、多少字。一次改动拆成的几行不会分到两次请求里
 const ROWS: usize = 200;
 const CHARS: usize = 400_000;
 /// 一次最多读几行，`lark-cli` 的上限
 const PAGE: usize = 200;
+/// 一次请求最多等多久。网络卡住时不能一直等，不然后面的同步都排不上
+const LONGEST: Duration = Duration::from_secs(90);
 /// 重新登录要用的命令
 pub const LOGIN: &str = "lark-cli auth login --domain base --domain drive";
 /// 两张表的列都一样。第一列在飞书里最显眼，放人能看懂的说明
@@ -79,7 +83,7 @@ impl Feishu {
 
     fn call_as(&self, who: &str, args: &[&str], input: &str) -> Result<Value> {
         let failed = |e: std::io::Error| Trouble::Other(format!("lark-cli 没有跑起来：{e}"));
-        let mut child = Command::new(&self.lark)
+        let child = Command::new(&self.lark)
             .args(args)
             .args(["--as", who])
             .env("LARKSUITE_CLI_NO_UPDATE_NOTIFIER", "1")
@@ -89,10 +93,8 @@ impl Feishu {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(failed)?;
-        // 它可能没读完就报错退出，写不进去不要紧，看它怎么说
-        let _ = child.stdin.take().map(|mut to| to.write_all(input.as_bytes()));
-        let out = child.wait_with_output().map_err(failed)?;
-        read_answer(out.status.success(), &out.stdout, &out.stderr)
+        let (ok, out, err) = finish(child, input, LONGEST).map_err(failed)?.ok_or(Trouble::Offline)?;
+        read_answer(ok, &out, &err)
     }
 
     // ---------------------------------------------------------------- 表格
@@ -166,6 +168,32 @@ impl Feishu {
             }
         }
     }
+}
+
+/// 等它跑完，返回成没成功和两边的输出。到时间还没完就停掉它，返回空
+fn finish(mut child: Child, input: &str, longest: Duration) -> std::io::Result<Option<(bool, Vec<u8>, Vec<u8>)>> {
+    fn read(from: Option<impl Read + Send + 'static>) -> Receiver<Vec<u8>> {
+        let (done, all) = channel();
+        std::thread::spawn(move || {
+            let mut bytes = vec![];
+            let _ = from.map(|mut f| f.read_to_end(&mut bytes));
+            let _ = done.send(bytes);
+        });
+        all
+    }
+    let end = Instant::now() + longest;
+    let (to, input) = (child.stdin.take(), input.to_string());
+    // 它可能没读完就报错退出，写不进去不要紧，看它怎么说
+    std::thread::spawn(move || to.map(|mut to| to.write_all(input.as_bytes())));
+    let (out, err) = (read(child.stdout.take()), read(child.stderr.take()));
+    // 输出读到头，就是它退出了
+    let wait = |from: Receiver<Vec<u8>>| from.recv_timeout(end.saturating_duration_since(Instant::now())).ok();
+    let Some((out, err)) = wait(out).zip(wait(err)) else {
+        child.kill()?;
+        child.wait()?;
+        return Ok(None);
+    };
+    Ok(Some((child.wait()?.success(), out, err)))
 }
 
 fn odd(what: &str) -> Trouble {
@@ -318,6 +346,18 @@ mod tests {
         assert_ne!(a, b);
         assert_eq!(a, token("t", &[line("1-1", 1, 1, 3)]));
         assert_eq!(a.split('-').map(str::len).collect::<Vec<_>>(), [8, 4, 4, 4, 12]);
+    }
+
+    #[test]
+    fn a_stuck_one_is_stopped() {
+        let sh = |script: &str| Command::new("/bin/sh").args(["-c", script]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let from = Instant::now();
+        // 不读也不退出，要写给它的还塞不进管道
+        assert!(finish(sh("exec sleep 20"), &"x".repeat(300_000), Duration::from_millis(200)).unwrap().is_none());
+        assert!(from.elapsed() < Duration::from_secs(5));
+        let long = "中".repeat(200_000);
+        let (ok, out, err) = finish(sh("echo 坏了 >&2; cat; exit 3"), &long, LONGEST).unwrap().unwrap();
+        assert_eq!((ok, out.len(), String::from_utf8(err).unwrap().trim()), (false, long.len(), "坏了"));
     }
 
     #[test]

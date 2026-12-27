@@ -5,7 +5,7 @@
   "scripts": {
     "build": "node build.mjs",
     "check": "tsc --noEmit",
-    "test": "node build.mjs && cargo build --quiet --manifest-path ../Cargo.toml -p pl -p plane-core --bins --example dev_server && node --test test/ui.test.mjs"
+    "test": "node build.mjs && cargo build --quiet --manifest-path ../Cargo.toml -p pl -p plane-core --bins --example dev_server --example fake_lark && node --test test/ui.test.mjs"
   },
   "dependencies": {
     "preact": "^10"

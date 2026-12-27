@@ -71,6 +71,10 @@ fn call(store: &mut Store, path: &str, body: &[u8]) -> Result<Value, String> {
             let mute: Vec<String> = serde_json::from_value(args["mute"].clone()).unwrap_or_default();
             to(serde_json::to_value(store.chips(args["text"].as_str().unwrap_or(""), &mute).map_err(words)?))
         }
+        "/forget_missed" => {
+            store.forget_missed().map_err(words)?;
+            to(serde_json::to_value(store.snapshot().map_err(words)?))
+        }
         "/changes" => Ok(json!(store.outside_changes().map_err(words)?)),
         _ => Err("没有这个接口".into()),
     }

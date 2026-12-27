@@ -105,6 +105,7 @@ impl Mailbox {
         for mac in macs.iter_mut() {
             let mut seen = mac.s.snapshot().unwrap();
             seen.sorted.clear(); // “刚刚”是按各自的钟说的
+            seen.sync = Default::default(); // 没合上的只留在一台上
             all.push((mac.s.archive().unwrap(), serde_json::to_string(&seen).unwrap()));
         }
         for (archive, seen) in &all[1..] {
@@ -144,6 +145,45 @@ fn both_ways() {
     assert!(m.0.iter().all(|l| !l.body.contains('<')), "飞书会改写 <at>");
     assert_eq!(a.s.snapshot().unwrap().sorted, "Claude 刚刚排过先后", "那台的钟快一分钟");
     assert_eq!(a.s.row(2).unwrap().why, "先做");
+}
+
+#[test]
+fn automatic_ones_know_when_to_run() {
+    let (mut m, mut a, _b) = pair();
+    let later = |a: &mut Mac, clock: &str| a.s = Store::open(&a.dir.0).unwrap().at(format!("2026-12-{clock}[UTC]").parse().unwrap());
+    let note = |a: &Mac| a.s.sync_note().unwrap();
+    later(&mut a, "23T09:10");
+    m.sync(&mut a);
+    assert!(!a.s.sync_due().unwrap(), "刚同步过");
+    a.add("新的");
+    assert!(a.s.sync_due().unwrap(), "有新改动");
+    let lines = a.s.outgoing().unwrap();
+    assert!(!a.s.sync_due().unwrap(), "传过一次了，没成也先歇一会儿");
+    later(&mut a, "23T09:11");
+    assert!(a.s.sync_due().unwrap());
+    later(&mut a, "23T08:00");
+    assert!(a.s.sync_due().unwrap(), "时间往回调过");
+
+    // 断网：有没传的才轻轻说一句；一直没好，才要本人看看
+    later(&mut a, "23T09:12");
+    a.s.sync_ended("连不上飞书", false).unwrap();
+    assert_eq!((note(&a).words.as_str(), note(&a).act), ("连不上飞书，1 次改动等着传", false));
+    m.put(lines);
+    m.fetch(&mut a);
+    assert_eq!((note(&a).words.as_str(), note(&a).act), ("", false));
+    later(&mut a, "24T09:11");
+    a.s.sync_ended("飞书没有答应", false).unwrap();
+    assert!(!note(&a).act);
+    later(&mut a, "24T09:13");
+    assert_eq!((note(&a).words.as_str(), note(&a).act), ("飞书没有答应", true));
+
+    // 要本人处理的，马上就说
+    a.s.sync_ended("", false).unwrap();
+    assert_eq!(note(&a).words, "");
+    a.s.sync_ended("要更新", true).unwrap();
+    assert_eq!((note(&a).words.as_str(), a.s.snapshot().unwrap().sync.act), ("要更新", true));
+    // 没打开同步的，什么都没有
+    assert_eq!(Mac::new(5).s.snapshot().unwrap().sync.words, "");
 }
 
 #[test]
