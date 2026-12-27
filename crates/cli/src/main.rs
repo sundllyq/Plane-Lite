@@ -26,7 +26,7 @@ type Fail = Box<dyn std::error::Error>;
 
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    let spoken = (args.first().map(String::as_str) == Some("add")).then(|| args.get(1).cloned()).flatten();
+    let spoken = spoken(args.clone());
     match run(&mut args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -38,6 +38,21 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `pl add` 要记的那句话。取法和 `run` 里一样，不管参数写在哪、写没写全，都只去掉参数
+fn spoken(mut args: Vec<String>) -> Option<String> {
+    switch(&mut args, "--json");
+    for name in ["--as", "--project", "--due"] {
+        // 出错只有一种：参数写在最后，后面少了内容
+        if flag(&mut args, name).is_err() {
+            args.pop();
+        }
+    }
+    if args.first().map(String::as_str) != Some("add") {
+        return None;
+    }
+    Some(args[1..].join(" ")).filter(|text| !text.trim().is_empty())
 }
 
 fn run(args: &mut Vec<String>) -> Result<(), Fail> {
