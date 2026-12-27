@@ -1,5 +1,5 @@
 //! 假的 `lark-cli`，只给 `tests/sync.rs` 用，不联网、不进 App。
-//! 表格存在 `FAKE_LARK` 指的文件里。`FAKE_LARK_TROUBLE` 可以装作 network 断网、expired 登录过期，
+//! 表格存在 `FAKE_LARK` 指的文件里。`FAKE_LARK_TROUBLE` 可以装作 network 断网、slow 很慢、expired 登录过期，
 //! `cut:5` 从头数第 5 次调用时断网，`lost:5` 第 5 次做成了、回答却没收到。
 //! 命令、参数和回答的样子照真的 lark-cli 1.0.98 写。
 use serde_json::{json, Map, Value};
@@ -15,6 +15,9 @@ fn main() {
         eprintln!("{}", json!({ "ok": false, "identity": who, "error": { "type": kind, "message": message } }));
         std::process::exit(1)
     };
+    if trouble == "slow" {
+        std::thread::sleep(std::time::Duration::from_secs(7));
+    }
     if trouble == "network" {
         error("network", "connection refused");
     }

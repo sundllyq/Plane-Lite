@@ -184,6 +184,39 @@ fn automatic() {
     assert!(!w.pl("a", &["list"]).contains("同步："));
 }
 
+/// 在终端看清单时，别的 Mac 刚记的也要在；取不到不能影响看
+#[test]
+fn list_fetches_first() {
+    let w = World::new("list");
+    w.pl("a", &["add", "甲"]);
+    w.pl("a", &["sync", "setup"]);
+    w.pl("b", &["sync", "join", URL]);
+    w.pl("b", &["add", "那台刚记的"]);
+    w.pl("b", &["sync"]);
+    w.pl("a", &["add", "这台记的"]);
+    assert!(w.pl("a", &["list"]).contains("那台刚记的"));
+    let was = calls(&w);
+    w.pl("a", &["list", "--json"]);
+    assert_eq!(calls(&w), was, "刚取过，不用再等");
+
+    // 看一件事也一样
+    w.pl("b", &["set", "1", "--note", "那台写的"]);
+    w.pl("b", &["sync"]);
+    w.pl("a", &["add", "又一件"]);
+    assert!(w.pl("a", &["show", "1"]).contains("那台写的"));
+
+    // 断网时照样能看，也不多说
+    w.pl("a", &["add", "断网时记的"]);
+    let (ok, said) = w.try_pl("a", &["list"], "network");
+    assert!(ok && said.contains("断网时记的") && !said.contains("同步"), "{said}");
+    // 太慢就先看本机的，说一声
+    w.pl("a", &["add", "很慢时记的"]);
+    let from = std::time::Instant::now();
+    let (ok, said) = w.try_pl("a", &["list"], "slow");
+    assert!(ok && said.contains("很慢时记的") && said.contains("还没取完"), "{said}");
+    assert!(from.elapsed().as_secs_f32() < 6.5);
+}
+
 /// 打开和加入都要好几步，在每一步断一次网，再来一次都要能接上
 #[test]
 fn cut_at_every_step() {
