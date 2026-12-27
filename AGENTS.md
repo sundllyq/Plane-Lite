@@ -17,6 +17,7 @@ PL_DATA=/tmp/pl-dev cargo run -p pl -- list
 
 - `PL_DATA` 只加在单条命令前面，不要 `export`，也不要写进 `.claude/settings.json` 的 `env`。本人在这个目录里说“记一下”时，要记进正式清单；记到临时目录里就等于漏了。
 - 在 Claude Code 里运行 `pl`，会因为环境变量 `CLAUDECODE` 自动署名 Claude，而撤销只撤同一个署名的改动。要模拟本人操作，用 `env -u CLAUDECODE`。
+- `pl sync` 默认连的是本人真的飞书，`setup` 会在里面建表格。试验和测试都要写 `PL_LARK=假的 lark-cli 的路径`；要连真的飞书，先问本人。
 - `scripts/build.sh` 只生成 `dist/`。替换“应用程序”里正在用的 App，要先问本人。
 
 ## 2. 怎么配合
@@ -50,7 +51,8 @@ PL_DATA=/tmp/pl-dev cargo run -p pl -- list
 | `crates/core/` | 全部规则和数据。`parse.rs` 认时间、人和项目；`order.rs` 排先后；`op.rs` 能做的全部改动；`store.rs` 建表、升级、读写、撤销、截图、备份；`sync.rs` 几台 Mac 同步里不联网的部分；`model.rs` 给界面和命令行的数据；`words.rs` 给人看的短句；`notify.rs` 改动通知；`error.rs` 错误和说法 |
 | `crates/core/tests/` | `store.rs` 读写、撤销、升级、先后的测试；`sync.rs` 同步的测试，信箱是假的。认话和先后规则的测试写在各自的源文件里 |
 | `crates/core/examples/dev_server.rs` | 开发时用浏览器预览界面，界面测试也走它。不进 App |
-| `crates/cli/` | 命令行 `pl`，给 Agent 和脚本用，用完就退。`tests/add.rs` 查没记上时原话有没有打印出来 |
+| `crates/sync/` | 同步里联网的部分，只有 `pl` 用。`lib.rs` 什么时候传和取、出了问题怎么说；`feishu.rs` 用 `lark-cli` 读写飞书表格 |
+| `crates/cli/` | 命令行 `pl`，给 Agent 和脚本用，用完就退。`tests/add.rs` 查没记上时原话有没有打印出来；`tests/sync.rs` 从头到尾测同步，用的是 `examples/fake_lark.rs` 这个假的 `lark-cli` |
 | `crates/app/` | 主窗口 `plane-lite`，Tauri 2，里面是 `web/` 的网页。关窗就整个退出 |
 | `crates/float/` | 浮窗 `pl-float`，常驻的菜单栏图标和 `⌥空格` 输入框，用 objc2 直接画原生控件。单独成一个程序是为了省内存 |
 | `web/src/` | 主窗口里的网页。`main.tsx` 状态和全部操作；`bridge.ts` 和 Rust 之间唯一的通道；`types.ts` 手写的类型；其余是各块界面 |
@@ -124,6 +126,6 @@ npm --prefix web run build && PL_DATA=/tmp/pl-dev cargo run -p plane-core --exam
 | 规则 | 管哪些文件 |
 | :--- | :--- |
 | [core](.claude/rules/core.md) | `crates/core/` |
-| [cli](.claude/rules/cli.md) | `crates/cli/` |
+| [cli](.claude/rules/cli.md) | `crates/cli/`、`crates/sync/` |
 | [web](.claude/rules/web.md) | `web/`、`crates/app/`、预览服务 |
 | [float](.claude/rules/float.md) | `crates/float/` |

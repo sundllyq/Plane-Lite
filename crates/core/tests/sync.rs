@@ -1,5 +1,5 @@
 //! 几台 Mac 同步的规则。信箱是假的，不联网。
-use plane_core::{Error, Line, Merged, Op, Placed, Reply, State, Stop, Store};
+use plane_core::{Archive, Error, Line, Merged, Op, Placed, Reply, State, Stop, Store};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -79,7 +79,16 @@ impl Mailbox {
         self.send(mac);
         self.fetch(mac);
     }
-    fn join(&mut self, mac: &mut Mac, archive: Option<&str>) -> Vec<(i64, i64)> {
+    /// 别的 Mac 传上去的存档。取回来时可能带着更早的一份
+    fn archive(&self, mac: &mut Mac) -> Archive {
+        let mut lines = mac.s.archive_lines().unwrap();
+        lines.insert(0, Line { body: "{}".into(), ..lines[0].clone() });
+        for (i, line) in lines.iter_mut().enumerate() {
+            line.seq = i as i64 + 1;
+        }
+        Archive::newest(&lines).unwrap()
+    }
+    fn join(&mut self, mac: &mut Mac, archive: Option<&Archive>) -> Vec<(i64, i64)> {
         let uid = format!("join-{}", self.0.len());
         self.put(vec![mac.s.join_line(&uid, "测试").unwrap()]);
         mac.s.join(&uid, archive, &self.0).unwrap().renumbered
@@ -114,7 +123,7 @@ fn pair() -> (Mailbox, Mac, Mac) {
     a.add("甲");
     a.add("乙");
     m.join(&mut a, None);
-    let archive = a.s.archive().unwrap();
+    let archive = m.archive(&mut a);
     m.join(&mut b, Some(&archive));
     m.settle(&mut [&mut a, &mut b]);
     (m, a, b)
@@ -210,6 +219,7 @@ fn deleting_wins_but_the_words_are_kept() {
     a.run(Op::Remove { id: 2 });
     m.send(&mut b);
     m.settle(&mut [&mut a, &mut b]);
+    assert_eq!((b.s.forget_missed().unwrap(), b.missed()), (2, String::new()));
     assert_eq!(a.missed(), "删掉的 #2“乙”，别的 Mac 刚改过，删的时候还没看到。步骤：没见过的步骤");
     a.undo().unwrap();
     m.settle(&mut [&mut a, &mut b]);
@@ -343,12 +353,12 @@ fn resent_missing_and_newer_lines() {
 #[test]
 fn long_changes_are_split() {
     let (mut m, mut a, mut b) = pair();
-    let long = "长<👍".repeat(40_000);
+    let long = "长<👍\"\\".repeat(30_000);
     a.run(note(1, &long));
     a.add("后面的");
     m.send(&mut a);
     let parts = m.0.last().map(|_| m.0[m.0.len() - 2].parts).unwrap();
-    assert!(parts > 2 && m.0.iter().all(|l| l.body.encode_utf16().count() <= 90_000));
+    assert!(parts > 2 && m.0.iter().all(|l| serde_json::to_string(&l.body).unwrap().encode_utf16().count() < 99_000));
     // 几段没到齐，就停在它前面
     let at = b.at();
     let some = &m.0[..m.0.len() - 2];
@@ -400,7 +410,7 @@ fn a_copied_database_is_noticed() {
     let twin = Mac::new(2);
     let to = twin.dir.0.join("copy");
     b.s.backup(&to).unwrap();
-    let mut c = Mac { s: Store::open(&to).unwrap(), dir: twin.dir };
+    let mut c = Mac { s: Store::open(&to).unwrap().at("2026-12-23T09:02[UTC]".parse().unwrap()), dir: twin.dir };
     b.add("原来那台");
     c.add("拷出来那台");
     m.send(&mut b);
@@ -410,6 +420,29 @@ fn a_copied_database_is_noticed() {
     assert_eq!(c.s.merge(&m.0).unwrap().stop, Some(Stop::Twin));
     assert_eq!(c.s.outgoing().unwrap().len(), 1, "没传成的还留着");
     m.settle(&mut [&mut a, &mut b]);
+
+    // 重新加入：没传成的换上新编号带过去，先后和内容都在
+    let x = c.add("又记一件");
+    c.run(Op::StepAdd { id: x, text: "一步".into() });
+    c.run(Op::Wait { id: x, on: Some(1) });
+    c.run(note(2, "备注"));
+    let p = c.run(Op::ProjectNew { id: x, name: "拷来的项目".into() }).id.unwrap();
+    c.run(Op::Remove { id: 1 });
+    c.undo().unwrap();
+    let archive = m.archive(&mut a);
+    let renumbered = m.join(&mut c, Some(&archive));
+    assert_eq!(renumbered.len(), 2, "原来就有的 #1 编号照旧");
+    m.settle(&mut [&mut a, &mut b, &mut c]);
+    let new = renumbered.iter().find(|(old, _)| *old == x).unwrap().1;
+    let t = a.s.detail(new).unwrap();
+    assert_eq!((t.row.title.as_str(), t.row.waits_for, t.steps.len()), ("又记一件", Some(1), 1));
+    assert!(t.row.project_id.is_some_and(|id| id != p));
+    assert_eq!(a.s.detail(2).unwrap().note, "备注");
+    for title in ["原来那台", "拷出来那台"] {
+        assert_eq!(a.titles().iter().filter(|t| *t == title).count(), 1, "{title}");
+    }
+    c.add("以后照常");
+    m.settle(&mut [&mut a, &mut b, &mut c]);
 }
 
 #[test]
@@ -440,7 +473,7 @@ fn joining_with_a_list_of_its_own() {
     c.run(Op::Wait { id: x, on: Some(y) });
     c.run(Op::StepAdd { id: x, text: "一步".into() });
     c.run(Op::Log { id: y, text: "结论".into() });
-    let archive = a.s.archive().unwrap();
+    let archive = m.archive(&mut a);
     let renumbered = m.join(&mut c, Some(&archive));
     let new = |old: i64| renumbered.iter().find(|(o, _)| *o == old).unwrap().1;
     assert!(new(x) > 2 && new(y) > 2);
@@ -463,9 +496,12 @@ fn a_failed_join_changes_nothing() {
     let (m, mut a, _) = pair();
     let mut c = Mac::new(2);
     c.add("自己的");
-    let archive = a.s.archive().unwrap();
+    let archive = m.archive(&mut a);
     assert!(c.s.join("没写过这行", Some(&archive), &m.0).is_err());
-    assert!(c.s.join("x", Some("{}"), &m.0).is_err());
+    // 存档只到一半，或者内容被改过，就不用它
+    let mut lines = a.s.archive_lines().unwrap();
+    lines[0].body.pop();
+    assert!(Archive::newest(&lines).is_none());
     assert_eq!((c.titles(), c.s.sync_status().unwrap().is_none()), (vec!["自己的".to_string()], true));
 }
 
@@ -548,7 +584,7 @@ fn scramble(seed: u64, rounds: usize) {
     let (mut m, mut a, b) = pair();
     let mut c = Mac::new(2);
     c.add("第三台原来的");
-    let archive = a.s.archive().unwrap();
+    let archive = m.archive(&mut a);
     m.join(&mut c, Some(&archive));
     let mut macs = [a, b, c];
     let mut added = HashSet::new();

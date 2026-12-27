@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/cli", "crates/app", "crates/float"]
+members = ["crates/core", "crates/sync", "crates/cli", "crates/app", "crates/float"]
 
 [workspace.package]
 version = "0.1.0"
@@ -8,6 +8,7 @@ edition = "2021"
 
 [workspace.dependencies]
 plane-core = { path = "crates/core" }
+plane-sync = { path = "crates/sync" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

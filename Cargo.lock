@@ -2498,6 +2498,7 @@ name = "pl"
 version = "0.1.0"
 dependencies = [
  "plane-core",
+ "plane-sync",
  "serde_json",
 ]
 
@@ -2532,6 +2533,15 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tauri-plugin-single-instance",
+]
+
+[[package]]
+name = "plane-sync"
+version = "0.1.0"
+dependencies = [
+ "plane-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
