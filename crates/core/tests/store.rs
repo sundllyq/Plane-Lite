@@ -309,3 +309,55 @@ fn backup_and_versions() {
     rusqlite::Connection::open(d.0.join("plane.db")).unwrap().pragma_update(None, "user_version", 99).unwrap();
     assert!(matches!(Store::open(&d.0), Err(Error::Newer)));
 }
+
+#[test]
+fn opens_and_upgrades_old_databases() {
+    let d = Dir::new();
+    std::fs::create_dir_all(&d.0).unwrap();
+    let raw = || rusqlite::Connection::open(d.0.join("plane.db")).unwrap();
+    raw().execute_batch(include_str!("v1.sql")).unwrap();
+    raw().execute_batch("PRAGMA journal_mode = WAL").unwrap(); // 用过的清单都是 WAL
+    // 两个程序同时来升级，也只升一次
+    let dir = d.0.clone();
+    let other = std::thread::spawn(move || Store::open(dir).map(drop));
+    let mut s = d.open();
+    other.join().unwrap().unwrap();
+    assert_eq!(open(&s), [3, 2]);
+
+    // 升级前删掉的，升级后照样能撤销，步骤和过程也回来
+    undo(&mut s).unwrap();
+    let t = s.detail(1).unwrap();
+    assert_eq!((t.row.title.as_str(), t.log.len()), ("买灯泡", 1));
+    assert_eq!(s.row(3).unwrap().waits_for, Some(1));
+    // 以前的步骤和项目还是原来的先后，新加的接在后面
+    me(&mut s, Op::StepAdd { id: 1, text: "装上".into() });
+    project(&mut s, "爸妈家", &[]);
+    let steps: Vec<String> = s.detail(1).unwrap().steps.into_iter().map(|x| x.text).collect();
+    assert_eq!(steps, ["量尺寸", "下单", "装上"]);
+    let names: Vec<String> = s.snapshot().unwrap().projects.into_iter().map(|p| p.name).collect();
+    assert_eq!(names, ["家里", "公司", "爸妈家"]);
+
+    // 升级来的和新建的，每张表都一样
+    let shape = |db: rusqlite::Connection| -> Vec<String> {
+        let mut q = db.prepare("SELECT m.name || '.' || c.name || ' ' || c.type || ' ' || c.\"notnull\" || ' ' || ifnull(c.dflt_value, '') FROM sqlite_master m, pragma_table_info(m.name) c WHERE m.type = 'table' ORDER BY m.name, c.cid").unwrap();
+        let rows = q.query_map([], |r| r.get(0)).unwrap();
+        rows.map(|r| r.unwrap()).collect()
+    };
+    let new = Dir::new();
+    new.open();
+    assert_eq!(shape(raw()), shape(rusqlite::Connection::open(new.0.join("plane.db")).unwrap()));
+}
+
+#[test]
+fn a_failed_upgrade_changes_nothing() {
+    let d = Dir::new();
+    std::fs::create_dir_all(&d.0).unwrap();
+    let raw = rusqlite::Connection::open(d.0.join("plane.db")).unwrap();
+    raw.execute_batch(include_str!("v1.sql")).unwrap();
+    // 升级到一半会出错：第二条要加的列已经有了
+    raw.execute_batch("ALTER TABLE steps ADD COLUMN created_at TEXT").unwrap();
+    assert!(Store::open(&d.0).is_err());
+    let version: i64 = raw.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    let half: i64 = raw.query_row("SELECT count(*) FROM pragma_table_info('projects') WHERE name = 'created_at'", [], |r| r.get(0)).unwrap();
+    assert_eq!((version, half), (1, 0));
+}

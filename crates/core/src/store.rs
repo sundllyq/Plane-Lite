@@ -10,14 +10,16 @@ use rusqlite::{params, Connection, OptionalExtension, Row as SqlRow, Transaction
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-const VERSION: i64 = 1;
 const KEEP_UNDO: i64 = 200;
 const DONE_SHOWN: i64 = 100;
 const MAX_IMAGE: usize = 10 * 1024 * 1024;
 const PROJECT_COLORS: [&str; 6] = ["indigo", "teal", "orange", "pink", "green", "gray"];
 const PEOPLE_COLORS: [&str; 6] = ["#1f7d37", "#b8560b", "#8a3ab9", "#0b6e99", "#b0307a", "#6e6200"];
 
-const SCHEMA: &str = "
+/// 建表和升级的每一步。新建时从头走到尾，旧库从自己的版本接着走，所以两边的表一定一样。
+/// 发出去的步骤不能再改，要改表就在后面加一步。
+const STEPS: [&str; 2] = [
+    "
 CREATE TABLE projects (
     id       INTEGER PRIMARY KEY AUTOINCREMENT,
     name     TEXT NOT NULL UNIQUE CHECK (trim(name) <> ''),
@@ -72,7 +74,14 @@ CREATE TABLE undo_log (
     created_at TEXT NOT NULL
 );
 CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
-";
+",
+    // 步骤和项目按记下的时间排，不再靠编号。以前的留空，排在最前，彼此仍按编号
+    "
+ALTER TABLE projects ADD COLUMN created_at TEXT NOT NULL DEFAULT '';
+ALTER TABLE steps ADD COLUMN created_at TEXT NOT NULL DEFAULT '';
+",
+];
+const VERSION: i64 = STEPS.len() as i64;
 
 const ROW: &str = "SELECT i.id, i.title, i.state, i.project_id, i.due, i.who, i.waits_for, i.pinned, i.reason, i.author,
     (SELECT count(*) FROM steps s WHERE s.item_id = i.id),
@@ -126,16 +135,16 @@ impl Store {
         if version(&self.db)? == VERSION {
             return Ok(());
         }
-        // 两个程序第一次同时启动时，只有一个来建表
+        // 两个程序同时启动时，只有一个来建表或升级。中途出错就整个退回去，还是原来的样子
         let tx = self.db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        match version(&tx)? {
-            0 => {
-                tx.execute_batch(SCHEMA)?;
-                tx.pragma_update(None, "user_version", VERSION)?;
-            }
-            v if v > VERSION => return Err(Error::Newer),
-            _ => {}
+        let old = version(&tx)?;
+        if old > VERSION {
+            return Err(Error::Newer);
         }
+        for step in &STEPS[old as usize..] {
+            tx.execute_batch(step)?;
+        }
+        tx.pragma_update(None, "user_version", VERSION)?;
         Ok(tx.commit()?)
     }
 
@@ -165,7 +174,7 @@ impl Store {
     // ---------------------------------------------------------------- 读
 
     fn projects(&self) -> Result<Vec<Project>> {
-        let mut q = self.db.prepare_cached("SELECT id, name, color, keywords FROM projects ORDER BY id")?;
+        let mut q = self.db.prepare_cached("SELECT id, name, color, keywords FROM projects ORDER BY created_at, id")?;
         let rows = q.query_map([], |r| {
             Ok(Project { id: r.get(0)?, name: r.get(1)?, color: r.get(2)?, keywords: list(r.get(3)?) })
         })?;
@@ -244,12 +253,12 @@ impl Store {
         let row = self.row(id)?;
         let (note, raw_text) =
             self.db.query_row("SELECT note, raw_text FROM items WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        let mut q = self.db.prepare_cached("SELECT id, text, done FROM steps WHERE item_id = ?1 ORDER BY id")?;
+        let mut q = self.db.prepare_cached("SELECT id, text, done FROM steps WHERE item_id = ?1 ORDER BY created_at, id")?;
         let steps = q
             .query_map([id], |r| Ok(Step { id: r.get(0)?, text: r.get(1)?, done: r.get(2)? }))?
             .collect::<rusqlite::Result<_>>()?;
         let now = self.now();
-        let mut q = self.db.prepare_cached("SELECT author, created_at, body FROM log_entries WHERE item_id = ?1 ORDER BY id")?;
+        let mut q = self.db.prepare_cached("SELECT author, created_at, body FROM log_entries WHERE item_id = ?1 ORDER BY created_at, id")?;
         let log = q
             .query_map([id], |r| {
                 Ok(LogEntry { author: r.get(0)?, when: log_time(&r.get::<_, String>(1)?, &now), body: r.get(2)? })
@@ -409,7 +418,10 @@ impl Store {
             }
             Op::StepAdd { id, text } => {
                 self.row(*id)?;
-                self.db.execute("INSERT INTO steps (item_id, text) VALUES (?1, ?2)", params![id, filled(text)?])?;
+                self.db.execute(
+                    "INSERT INTO steps (item_id, text, created_at) VALUES (?1, ?2, ?3)",
+                    params![id, filled(text)?, self.stamp()],
+                )?;
                 said("加了一步")
             }
             Op::StepFlip { step } => {
@@ -482,7 +494,7 @@ impl Store {
         }
         let color = PROJECT_COLORS.iter().find(|c| !all.iter().any(|p| p.color == **c));
         let color = color.unwrap_or(&PROJECT_COLORS[all.len() % PROJECT_COLORS.len()]);
-        self.db.execute("INSERT INTO projects (name, color) VALUES (?1, ?2)", [name, color])?;
+        self.db.execute("INSERT INTO projects (name, color, created_at) VALUES (?1, ?2, ?3)", [name, color, &self.stamp()])?;
         Ok(self.db.last_insert_rowid())
     }
 
