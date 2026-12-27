@@ -6,16 +6,10 @@
 
 需要 Apple 芯片的 Mac，macOS 14.5 以上。不用装 Rust 和 Node。
 
-仓库现在是私有的，要先用有权限的 GitHub 账号登录一次。没有 `gh` 就先装：`brew install gh`，或者从 [cli.github.com](https://cli.github.com) 下载。
+打开终端，运行下面这一条，**以后更新也是它**：
 
 ```bash
-gh auth login
-```
-
-然后安装，**以后更新也是这一条**：
-
-```bash
-gh api repos/sundllyq/Plane-Lite/contents/scripts/install.sh -H 'Accept: application/vnd.github.raw' | zsh
+curl -fsSL https://raw.githubusercontent.com/sundllyq/Plane-Lite/main/scripts/install.sh | zsh
 ```
 
 它会下载最新的一版，放进“应用程序”，装好命令行 `pl`，然后打开主窗口。
@@ -109,7 +103,7 @@ pl sync join '第一台打印的链接'
 
 | 碰到什么 | 怎么办 |
 | :--- | :--- |
-| 安装时说“下载不了安装包” | 运行 `gh auth status`，看登录的是不是有权限的账号 |
+| 安装时说“下载不了安装包” | 看看浏览器能不能打开 [github.com](https://github.com)，能打开就再运行一次。公司网络可能会拦 |
 | 说主窗口开着 | 关掉 Plane Lite 的窗口，再运行一次 |
 | 按 `⌥空格` 没反应 | 看菜单栏有没有清单图标，没有就打开一次 Plane Lite。图标的菜单里写着“被别的 App 占用了”，就去那个 App 里换掉它的快捷键 |
 | 运行 `pl` 出来一段英文，开头是 `Reads ASCII PL` | 叫到的是 macOS 自带的同名程序。开一个新终端再试；还不行，就把 `export PATH="$HOME/.local/bin:$PATH"` 加到 `~/.zshrc` 最后 |

@@ -8,14 +8,13 @@
 
 ## 安装
 
-需要 Apple 芯片的 Mac，macOS 14.5 以上。仓库是私有的，先用有权限的账号登录 [gh](https://cli.github.com)：
+需要 Apple 芯片的 Mac，macOS 14.5 以上。打开终端，运行：
 
 ```bash
-gh auth login
-gh api repos/sundllyq/Plane-Lite/contents/scripts/install.sh -H 'Accept: application/vnd.github.raw' | zsh
+curl -fsSL https://raw.githubusercontent.com/sundllyq/Plane-Lite/main/scripts/install.sh | zsh
 ```
 
-装好后按 `⌥空格` 就能记一件。以后更新，再运行一次第二行。
+装好后按 `⌥空格` 就能记一件。以后更新，再运行一次这一行。
 
 怎么用、怎么接 Agent、几台 Mac 怎么用同一张清单、怎么卸载，见 **[安装和使用](./docs/getting-started.md)**。
 
@@ -59,3 +58,7 @@ scripts/install.sh --from dist   # 装进“应用程序”，已经装了的会
 `prototype/index.html` 是旧方向的原型，按团队项目管理设计，和现在的需求不一致，只作参考。
 
 新的设计稿在本机的 `artifacts/plane-lite-苹果风-ui-ux/`，默认不进 git。
+
+## 许可证
+
+[MIT](./LICENSE)。最初受 [Plane](https://plane.so) 启发，但没有用它的代码，也不是它的官方产品。

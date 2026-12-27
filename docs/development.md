@@ -34,7 +34,7 @@ PL_DATA=/tmp/pl-dev cargo run -p plane-core --example dev_server   # 打开 http
 2. 先运行 `scripts/release.sh`：检查、打包、在临时目录里试装，只准备好，不发。
 3. 本人同意后，在最新的 `main` 上运行 `scripts/release.sh --publish`，都过了就打 tag、放出安装包。别的 Mac 再运行一次安装的命令就能更新。
 
-没有用 GitHub Actions：私有仓库的 macOS 机器要算钱（2026-12-26 试过，账号的付款有问题，没让跑）。在本人的 Mac 上编译，系统控件的样子也和平时用的一样。
+没有用 GitHub Actions：定的时候仓库还是私有的，macOS 机器要算钱（2026-12-26 试过，账号的付款有问题，没让跑）。在本人的 Mac 上编译，系统控件的样子也和平时用的一样。
 
 安装脚本自己的测试是 `scripts/test-install.sh dist`，全在临时目录里，不碰正在用的 App。
 
