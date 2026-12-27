@@ -7,18 +7,7 @@ APP="dist/Plane Lite.app"
 
 if [[ $1 == --link ]]; then
   [[ -d "/Applications/Plane Lite.app" ]] && APP="/Applications/Plane Lite.app"
-  PL="${APP:A}/Contents/MacOS/pl"
-  [[ -x $PL ]] || { echo "还没打包，先运行 scripts/build.sh"; exit 1 }
-  mkdir -p ~/.local/bin
-  [[ -e ~/.local/bin/pl && ! -L ~/.local/bin/pl ]] && { echo "~/.local/bin/pl 已经有别的文件，没有动它"; exit 1 }
-  ln -sfn "$PL" ~/.local/bin/pl
-  echo "链接好了：~/.local/bin/pl → $PL"
-  # macOS 自带一个同名的 /usr/bin/pl，排在前面的话，终端和 Agent 叫到的就是它
-  [[ $(command -v pl) == ~/.local/bin/pl ]] || {
-    echo "但是现在运行 pl，叫到的是 $(command -v pl)。把下面这行加到 ~/.zshrc 最后，再开一个新终端："
-    echo '  export PATH="$HOME/.local/bin:$PATH"'
-  }
-  exit
+  exec scripts/install.sh --link "$APP"
 fi
 
 (cd web && { [[ -d node_modules ]] || npm ci } && npm run -s check && npm run -s build)

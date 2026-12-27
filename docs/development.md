@@ -28,7 +28,23 @@ PL_DATA=/tmp/pl-dev cargo run -p plane-core --example dev_server   # 打开 http
 
 这个预览服务只监听本机，只在开发时用，不进 App。
 
+### 发一版
+
+1. 在 PR 里改版本号，`Cargo.toml` 和 `crates/app/tauri.conf.json` 两处一起改，合并进 `main`。
+2. 先运行 `scripts/release.sh`：检查、打包、在临时目录里试装，只准备好，不发。
+3. 本人同意后，在最新的 `main` 上运行 `scripts/release.sh --publish`，都过了就打 tag、放出安装包。别的 Mac 再运行一次安装的命令就能更新。
+
+没有用 GitHub Actions：私有仓库的 macOS 机器要算钱（2026-12-26 试过，账号的付款有问题，没让跑）。在本人的 Mac 上编译，系统控件的样子也和平时用的一样。
+
+安装脚本自己的测试是 `scripts/test-install.sh dist`，全在临时目录里，不碰正在用的 App。
+
 ## 3. 验收
+
+### 能装
+
+- [x] 在临时目录里装、更新、换到一半断了再接上；安装包坏了、下载不了、主窗口开着时，原来的都不动。
+- [ ] 在另一台真的 Mac 上，照[安装和使用](./getting-started.md)用一条命令更新，清单不变。
+- [ ] 在一台没装过的 Mac 上从头装一遍，不看别的说明也能装好。
 
 ### 能记
 

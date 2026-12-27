@@ -4,28 +4,13 @@
 
 ## 1. 安装
 
-`pl` 在打包好的 App 里。把 App 放到固定的位置（例如“应用程序”）后运行一次：
+`pl` 在打包好的 App 里，用 `scripts/install.sh` 装 App 时会一起链接到 `~/.local/bin/pl`，步骤见[安装和使用](./getting-started.md)。以后更新 App，`pl` 跟着更新，两边版本永远一致。
 
-```bash
-scripts/build.sh --link    # 链接到 ~/.local/bin/pl
-```
+自己编译、不想装进“应用程序”时，用 `scripts/build.sh --link` 只链接 `pl`。
 
-以后更新 App，`pl` 跟着更新，两边版本永远一致。
-
-macOS 自带一个同名的 `/usr/bin/pl`，和这个没有关系。运行 `command -v pl`，看到的应该是 `~/.local/bin/pl`。如果是 `/usr/bin/pl`，把下面这行加到 `~/.zshrc` 最后，再开一个新终端：
-
-```bash
-export PATH="$HOME/.local/bin:$PATH"
-```
+macOS 自带一个同名的 `/usr/bin/pl`，和这个没有关系。安装时会看一眼终端先找到的是哪个，不对就在 `~/.zshrc` 最后加一行。想自己确认，运行 `command -v pl`，看到的应该是 `~/.local/bin/pl`。
 
 叫错了会打印一段英文用法，以 `Reads ASCII PL` 开头，并且报错退出，什么都不会记下。
-
-别的 Mac 上没有这份代码，就把 App 拷过去，放进“应用程序”，再运行：
-
-```bash
-mkdir -p ~/.local/bin && ln -sfn "/Applications/Plane Lite.app/Contents/MacOS/pl" ~/.local/bin/pl
-command -v pl
-```
 
 ## 2. 命令
 
