@@ -184,6 +184,12 @@ fn automatic() {
     assert!(!w.pl("a", &["list"]).contains("同步："));
 }
 
+/// 当作上次同步是很久以前
+fn long_ago(w: &World, mac: &str) {
+    let sql = "UPDATE sync_state SET value = json_set(value, '$.at', '2026-01-01T00:00:00Z') WHERE key = 'tried'";
+    assert!(Command::new("/usr/bin/sqlite3").arg(w.0.join(mac).join("plane.db")).arg(sql).status().unwrap().success());
+}
+
 /// 在终端看清单时，别的 Mac 刚记的也要在；取不到不能影响看
 #[test]
 fn list_fetches_first() {
@@ -191,29 +197,42 @@ fn list_fetches_first() {
     w.pl("a", &["add", "甲"]);
     w.pl("a", &["sync", "setup"]);
     w.pl("b", &["sync", "join", URL]);
+    w.pl("a", &["sync"]);
     w.pl("b", &["add", "那台刚记的"]);
     w.pl("b", &["sync"]);
+
+    // 刚同步过，自己又改了：马上就能看，不等它传
     w.pl("a", &["add", "这台记的"]);
-    assert!(w.pl("a", &["list"]).contains("那台刚记的"));
     let was = calls(&w);
+    assert!(w.pl("a", &["list"]).contains("这台记的"));
+    assert_eq!(calls(&w), was, "刚同步过，不用再等");
+
+    // 隔了一会儿再看：只取，不传，所以只问一次
+    long_ago(&w, "a");
+    assert!(w.pl("a", &["list"]).contains("那台刚记的"));
+    assert_eq!(calls(&w), was + 1);
     w.pl("a", &["list", "--json"]);
-    assert_eq!(calls(&w), was, "刚取过，不用再等");
+    assert_eq!(calls(&w), was + 1, "刚取过，不用再等");
+    // 没传的还在等着传，没有因为取过就忘了
+    w.pl("a", &["sync", "--auto"]);
+    w.pl("b", &["sync"]);
+    assert!(w.pl("b", &["list"]).contains("这台记的"));
 
     // 看一件事也一样
     w.pl("b", &["set", "1", "--note", "那台写的"]);
     w.pl("b", &["sync"]);
-    w.pl("a", &["add", "又一件"]);
+    long_ago(&w, "a");
     assert!(w.pl("a", &["show", "1"]).contains("那台写的"));
 
     // 断网时照样能看，也不多说
-    w.pl("a", &["add", "断网时记的"]);
+    long_ago(&w, "a");
     let (ok, said) = w.try_pl("a", &["list"], "network");
-    assert!(ok && said.contains("断网时记的") && !said.contains("同步"), "{said}");
+    assert!(ok && said.contains("那台刚记的") && !said.contains("同步"), "{said}");
     // 太慢就先看本机的，说一声
-    w.pl("a", &["add", "很慢时记的"]);
+    long_ago(&w, "a");
     let from = std::time::Instant::now();
     let (ok, said) = w.try_pl("a", &["list"], "slow");
-    assert!(ok && said.contains("很慢时记的") && said.contains("还没取完"), "{said}");
+    assert!(ok && said.contains("那台刚记的") && said.contains("还没取完"), "{said}");
     assert!(from.elapsed().as_secs_f32() < 6.5);
 }
 
