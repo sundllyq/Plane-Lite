@@ -6,7 +6,7 @@ use crate::parse::{self, Chip, Found};
 use crate::words::{due_words, log_time, short, sort_time, who_words};
 use jiff::{civil::Date, Zoned};
 use rusqlite::session::{invert_strm, ConflictAction, Session};
-use rusqlite::{params, Connection, OptionalExtension, Row as SqlRow, TransactionBehavior};
+use rusqlite::{params, Connection, ErrorCode, OptionalExtension, Row as SqlRow, TransactionBehavior};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -113,9 +113,9 @@ impl Store {
         std::fs::create_dir_all(dir.join("uploads"))?;
         let db = Connection::open(dir.join("plane.db"))?;
         db.execute_batch(
-            "PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;
-             PRAGMA fullfsync = ON; PRAGMA foreign_keys = ON;",
+            "PRAGMA busy_timeout = 5000; PRAGMA synchronous = FULL; PRAGMA fullfsync = ON; PRAGMA foreign_keys = ON;",
         )?;
+        use_wal(&db)?;
         let mut store = Store { db, dir, now: None };
         store.migrate()?;
         Ok(store)
@@ -753,6 +753,20 @@ impl Store {
             std::fs::copy(f.path(), to.join("uploads").join(f.file_name()))?;
         }
         Ok(())
+    }
+}
+
+/// 新库第一次要换成 WAL。这一步碰到别的程序也在开，SQLite 不管 busy_timeout，直接报忙，所以自己等
+fn use_wal(db: &Connection) -> Result<()> {
+    let mut left = 500;
+    loop {
+        match db.execute_batch("PRAGMA journal_mode = WAL") {
+            Err(e) if left > 0 && e.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => {
+                left -= 1;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            done => return Ok(done?),
+        }
     }
 }
 
