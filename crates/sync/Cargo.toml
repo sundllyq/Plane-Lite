@@ -1,0 +1,9 @@
+[package]
+name = "plane-sync"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+plane-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true

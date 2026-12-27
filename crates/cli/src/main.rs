@@ -18,6 +18,10 @@ const HELP: &str = "\
   pl project [add 名字 | rename 旧名 新名 | keys 名字 词,词 | rm 名字]
   pl undo [编号]                                      撤销，不写编号就撤销自己最近一次
   pl backup 目录                                      备份
+  pl sync                                             和别的 Mac 同步一次
+  pl sync setup [--name 这台的名字]                   第一台：在飞书里建表格，打开同步
+  pl sync join 链接 [--name 这台的名字]               其余几台：加入
+  pl sync off | on | clear                            先停下 | 重新打开 | 没合上的看过了，清掉
 
 每条命令都可以加 --as 名字 署名。在 Claude Code 里默认署名 Claude。
 数据在 ~/Library/Application Support/Plane Lite，用环境变量 PL_DATA 可以换地方。";
@@ -179,6 +183,7 @@ fn run(args: &mut Vec<String>) -> Result<(), Fail> {
             let id = args.first().is_some().then(|| id(args)).transpose()?;
             say(&act(Op::Undo { id })?)
         }
+        "sync" => return sync(&mut store, args),
         "backup" => {
             let to = if args.is_empty() { return Err("要写备份到哪个目录".into()) } else { args.remove(0) };
             store.backup(to.as_ref())?;
@@ -187,6 +192,39 @@ fn run(args: &mut Vec<String>) -> Result<(), Fail> {
         other => return Err(format!("不认识 {other}，看 pl help").into()),
     }
     nothing_left(args)
+}
+
+fn sync(store: &mut Store, args: &mut Vec<String>) -> Result<(), Fail> {
+    let dir = Store::default_dir();
+    let name = flag(args, "--name")?;
+    let sub = if args.is_empty() { String::new() } else { args.remove(0) };
+    let url = (sub == "join" && !args.is_empty()).then(|| args.remove(0));
+    nothing_left(args)?;
+    let said = match sub.as_str() {
+        "" => plane_sync::sync(store, &dir),
+        "setup" => plane_sync::setup(store, &dir, &name.unwrap_or_else(this_mac)),
+        "join" => plane_sync::join(store, &dir, url.as_deref(), &name.unwrap_or_else(this_mac)),
+        "off" | "on" => plane_sync::switch(store, &dir, sub == "off"),
+        "clear" => Ok(format!("清掉了 {} 条", store.forget_missed()?)),
+        other => Err(format!("不认识 sync {other}，看 pl help").into()),
+    };
+    // 没同步成，以前没合上的也要说
+    let missed = store.sync_status()?.map(|s| s.missed).unwrap_or_default();
+    if let Ok(said) = &said {
+        println!("{said}");
+    }
+    if !missed.is_empty() {
+        println!("\n没合上的 {} 条，看过后运行 pl sync clear：", missed.len());
+        missed.iter().for_each(|m| println!("- {m}"));
+    }
+    said.map(drop)
+}
+
+/// 写进表格，好认出是哪一台
+fn this_mac() -> String {
+    let out = std::process::Command::new("scutil").args(["--get", "ComputerName"]).output();
+    let name = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
+    if name.is_empty() { "一台 Mac".into() } else { name }
 }
 
 fn say(r: &Reply) {

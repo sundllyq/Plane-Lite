@@ -16,5 +16,5 @@ pub use model::*;
 pub use op::{Op, Placed, Reply};
 pub use parse::{Chip, Found};
 pub use store::Store;
-pub use sync::{Joined, Line, Merged, Stop, SyncStatus};
+pub use sync::{Archive, Joined, Line, Merged, Stop, SyncStatus};
 pub use words::{due_words, who_words};

@@ -21,10 +21,12 @@ const FORMAT: i64 = 1;
 /// `#` 编号一次领多少个，剩不到多少时再领
 const TAKE: i64 = 50;
 const LOW: i64 = 25;
-/// 信箱里一格最多写多少，按 UTF-16 算
+/// 信箱里一格最多写多少，按 `weight` 算。飞书到 10 万就拒绝，留一点余地
 const CELL: usize = 90_000;
 /// 一次改动最多拆成几行，要能放进同一次请求
 const PARTS: i64 = 200;
+/// 存档的代号开头，后面是指纹
+const ARCHIVE: &str = "archive-";
 /// 领一段编号
 const RANGE: &str = r#"[{"t":"range"}]"#;
 
@@ -76,6 +78,20 @@ pub enum Stop {
     Twin,
 }
 
+impl Line {
+    /// 不是人做的改动：领编号、加入同步
+    pub fn is_chore(&self) -> bool {
+        self.body == RANGE || self.body.starts_with(r#"[{"t":"join""#)
+    }
+
+    /// 太长的拆成一格放得下的几行，要放在同一次请求里传
+    fn split(self) -> Vec<Line> {
+        let bodies = split(&self.body);
+        let parts = bodies.len() as i64;
+        (1..).zip(bodies).map(|(part, body)| Line { part, parts, body: body.to_string(), ..self.clone() }).collect()
+    }
+}
+
 #[derive(Debug, Default, PartialEq)]
 pub struct Merged {
     /// 往后合了几次改动
@@ -107,6 +123,8 @@ pub struct SyncStatus {
 struct Pending {
     n: i64,
     undo: Option<i64>,
+    author: String,
+    summary: String,
     created_at: String,
     body: String,
     changes: Vec<u8>,
@@ -223,13 +241,13 @@ impl Store {
             return Ok(());
         }
         let body = self.entries(changes)?;
-        self.wait_to_send(undo, author, summary, &body, changes)
+        self.wait_to_send(undo, author, summary, &body, changes, &self.stamp())
     }
 
-    fn wait_to_send(&self, undo: Option<i64>, author: &str, summary: &str, body: &str, changes: &[u8]) -> Result<()> {
+    fn wait_to_send(&self, undo: Option<i64>, author: &str, summary: &str, body: &str, changes: &[u8], created_at: &str) -> Result<()> {
         self.db.execute(
             "INSERT INTO outbox (n, undo, author, summary, body, changes, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![self.count_up("sent")?, undo, author, summary, body, changes, self.stamp()],
+            params![self.count_up("sent")?, undo, author, summary, body, changes, created_at],
         )?;
         Ok(())
     }
@@ -276,9 +294,7 @@ impl Store {
             out.push(((turn, kind, id.as_i64().unwrap_or(0)), entry));
         }
         out.sort_by_key(|(order, _)| *order);
-        // 飞书会改写 <at …>。写成 \u003c，解开以后还是原来的 <
-        let body = serde_json::to_string(&out.into_iter().map(|(_, e)| e).collect::<Vec<_>>())?;
-        Ok(body.replace('<', "\\u003c"))
+        encode(&out.into_iter().map(|(_, e)| e).collect::<Vec<_>>())
     }
 
     /// 要传的几行，按先后。传成了也先留着，等从信箱里读回来才算数，所以多传几次没关系
@@ -288,30 +304,35 @@ impl Store {
         if ranges.iter().map(|(from, to)| to - from + 1).sum::<i64>() < LOW {
             self.loosely(|| {
                 let asked = self.db.prepare("SELECT 1 FROM outbox WHERE body = ?1")?.exists([RANGE])?;
-                if asked { Ok(()) } else { self.wait_to_send(None, "", "领一段编号", RANGE, &[]) }
+                if asked { Ok(()) } else { self.wait_to_send(None, "", "领一段编号", RANGE, &[], &self.stamp()) }
             })?;
         }
-        let mut q = self.db.prepare("SELECT n, author, summary, created_at, body FROM outbox ORDER BY n")?;
-        let rows = q.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get::<_, String>(4)?)))?;
-        let mut out = vec![];
-        for row in rows {
-            let (n, author, summary, created_at, body): (_, String, String, String, _) = row?;
-            let parts = split(&body);
-            for (i, body) in parts.iter().enumerate() {
-                out.push(Line {
-                    seq: 0,
-                    uid: format!("{me}-{n}"),
-                    part: i as i64 + 1,
-                    parts: parts.len() as i64,
-                    format: FORMAT,
-                    author: author.clone(),
-                    summary: summary.clone(),
-                    created_at: created_at.clone(),
-                    body: body.to_string(),
-                });
-            }
-        }
-        Ok(out)
+        let line = |p: &Pending| Line {
+            seq: 0,
+            uid: format!("{me}-{}", p.n),
+            part: 1,
+            parts: 1,
+            format: FORMAT,
+            author: p.author.clone(),
+            summary: p.summary.clone(),
+            created_at: p.created_at.clone(),
+            body: p.body.clone(),
+        };
+        Ok(self.waiting()?.iter().flat_map(|p| line(p).split()).collect())
+    }
+
+    /// 传出去的这几行里，还有没有没读回来的
+    pub fn waiting_for(&self, sent: &[Line]) -> Result<bool> {
+        let left: HashSet<String> = match self.machine()? {
+            Some(me) => self.waiting()?.iter().map(|p| format!("{me}-{}", p.n)).collect(),
+            None => HashSet::new(),
+        };
+        Ok(sent.iter().any(|l| left.contains(&l.uid)))
+    }
+
+    /// 没合上的看过了，清掉
+    pub fn forget_missed(&mut self) -> Result<usize> {
+        Ok(self.db.execute("DELETE FROM missed", [])?)
     }
 
     // ---------------------------------------------------------------- 合进来
@@ -353,9 +374,17 @@ impl Store {
     }
 
     fn waiting(&self) -> Result<Vec<Pending>> {
-        let mut q = self.db.prepare("SELECT n, undo, created_at, body, changes FROM outbox ORDER BY n")?;
+        let mut q = self.db.prepare("SELECT n, undo, author, summary, created_at, body, changes FROM outbox ORDER BY n")?;
         let rows = q.query_map([], |r| {
-            Ok(Pending { n: r.get(0)?, undo: r.get(1)?, created_at: r.get(2)?, body: r.get(3)?, changes: r.get(4)? })
+            Ok(Pending {
+                n: r.get(0)?,
+                undo: r.get(1)?,
+                author: r.get(2)?,
+                summary: r.get(3)?,
+                created_at: r.get(4)?,
+                body: r.get(5)?,
+                changes: r.get(6)?,
+            })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -695,6 +724,25 @@ impl Store {
         })
     }
 
+    /// 存档写成几行，和改动一样传。代号里有指纹，取回来时核对
+    pub fn archive_lines(&mut self) -> Result<Vec<Line>> {
+        let body = self.archive()?.replace('<', "\\u003c");
+        let at: i64 = self.known("at")?.unwrap_or(0);
+        let count: i64 = self.db.query_row("SELECT count(*) FROM items", [], |r| r.get(0))?;
+        let line = Line {
+            seq: 0,
+            uid: format!("{ARCHIVE}{}", mark(&body)),
+            part: 1,
+            parts: 1,
+            format: FORMAT,
+            author: String::new(),
+            summary: format!("到第 {at} 号的整份清单，{count} 件"),
+            created_at: self.stamp(),
+            body,
+        };
+        Ok(line.split())
+    }
+
     fn dump(&self) -> Result<Vec<(String, Rows)>> {
         let mut out = vec![];
         for (table, cols) in TABLES {
@@ -711,7 +759,9 @@ impl Store {
 
     /// 加入同步要先往信箱里写的一行。它的编号就是本机号，顺便领第一段 `#` 编号
     pub fn join_line(&self, uid: &str, name: &str) -> Result<Line> {
-        let mine: i64 = self.db.query_row("SELECT count(*) FROM items", [], |r| r.get(0))?;
+        // 重新加入的，只带没传成的过去
+        let bring = if self.machine()?.is_some() { "outbox" } else { "items" };
+        let mine: i64 = self.db.query_row(&format!("SELECT count(*) FROM {bring}"), [], |r| r.get(0))?;
         Ok(Line {
             seq: 0,
             uid: uid.into(),
@@ -726,40 +776,89 @@ impl Store {
     }
 
     /// 打开同步。第一台没有存档，把自己的清单当作开头；其余的先换成存档，再把自己原有的一件件并进去。
+    /// 已经打开过的是重新加入：换成存档，领新的本机号，只带没传成的过去。
     /// `lines` 是存档之后的全部改动，里面要有自己写的那行 `join_line`
-    pub fn join(&mut self, uid: &str, archive: Option<&str>, lines: &[Line]) -> Result<Joined> {
-        if self.machine()?.is_some() {
+    pub fn join(&mut self, uid: &str, archive: Option<&Archive>, lines: &[Line]) -> Result<Joined> {
+        let again = self.machine()?.is_some();
+        if again && archive.is_none() {
             return Err(Error::Sync("这台 Mac 已经打开同步了"));
         }
         self.backup(&self.dir.join("backups").join(self.now().strftime("before-sync-%Y%m%d-%H%M%S").to_string()))?;
         let joined = self.loosely(|| {
-            let mine = match archive {
-                None => {
-                    // 用过的编号不能再用，删掉的也算
-                    let last: i64 = self.db.query_row(
-                        "SELECT max(ifnull((SELECT seq FROM sqlite_sequence WHERE name = 'items'), 0), ifnull(max(id), 0)) FROM items",
-                        [],
-                        |r| r.get(0),
-                    )?;
-                    self.keep("next", &(last + 1))?;
-                    None
+            let (mut mine, mut waiting) = (None, None);
+            if let Some(archive) = archive {
+                if again {
+                    waiting = Some(self.waiting()?);
+                } else {
+                    mine = Some(self.dump()?);
                 }
-                Some(text) => {
-                    let mine = self.dump()?;
-                    self.load(text)?;
-                    Some(mine)
-                }
-            };
+                self.load(&archive.text)?;
+            } else {
+                // 用过的编号不能再用，删掉的也算
+                let last: i64 = self.db.query_row(
+                    "SELECT max(ifnull((SELECT seq FROM sqlite_sequence WHERE name = 'items'), 0), ifnull(max(id), 0)) FROM items",
+                    [],
+                    |r| r.get(0),
+                )?;
+                self.keep("next", &(last + 1))?;
+            }
             let merged = self.take_in(lines, Some(uid))?;
             let machine = self.machine()?.ok_or(match merged.stop {
                 Some(Stop::Newer) => Error::Newer,
                 _ => Error::Sync("还没有读到这台 Mac 加入的那一行"),
             })?;
-            let renumbered = mine.map(|m| self.bring(m)).transpose()?.unwrap_or_default();
+            let renumbered = match (mine, waiting) {
+                (Some(mine), _) => self.bring(mine)?,
+                (_, Some(waiting)) => self.carry(waiting)?,
+                _ => vec![],
+            };
             Ok(Joined { machine, renumbered, merged })
         })?;
         crate::notify::post();
         Ok(joined)
+    }
+
+    /// 重新加入时，把没传成的改动带过去。里面新建的换上新编号：拷来的那份和原来那台用的是同一段，会撞
+    fn carry(&self, waiting: Vec<Pending>) -> Result<Vec<(i64, i64)>> {
+        let mut ids: HashMap<(String, i64), i64> = HashMap::new();
+        let mut deleted: HashSet<(String, i64)> = HashSet::new();
+        let mut renumbered = vec![];
+        for p in waiting.iter().filter(|p| p.body != RANGE) {
+            let mut entries: Vec<Value> = serde_json::from_str(&p.body)?;
+            for e in &entries {
+                let (Some(table), Some(id)) = (e["t"].as_str(), e["id"].as_i64()) else { continue };
+                let key = (table.to_string(), id);
+                if e["del"] == true {
+                    deleted.insert(key);
+                } else if e["new"].is_object() && !deleted.contains(&key) && !ids.contains_key(&key) {
+                    // 先删后撤销的不算新建，编号要照旧
+                    let new = self.fresh(table)?.unwrap_or(id);
+                    if table == "items" {
+                        renumbered.push((id, new));
+                    }
+                    ids.insert(key, new);
+                }
+            }
+            let now = |table: &str, id: &Value| id.as_i64().and_then(|id| ids.get(&(table.to_string(), id)).copied());
+            for e in &mut entries {
+                if let Some(id) = e["t"].as_str().and_then(|t| now(t, &e["id"])) {
+                    e["id"] = json!(id);
+                }
+                for cells in ["new", "set"] {
+                    for (col, table) in [("project_id", "projects"), ("item_id", "items"), ("waits_for", "items")] {
+                        if let Some(id) = now(table, &e[cells][col]) {
+                            e[cells][col] = json!(id);
+                        }
+                    }
+                }
+                if e["keep"].is_i64() {
+                    e["keep"] = json!(self.fresh("log_entries")?);
+                }
+            }
+            let (_, all) = self.track(&SHARED, || self.follow_entries(&entries, &p.created_at))?;
+            self.wait_to_send(None, &p.author, &p.summary, &encode(&entries)?, &all, &p.created_at)?;
+        }
+        Ok(renumbered)
     }
 
     /// 整份换成存档
@@ -859,6 +958,36 @@ impl Store {
     }
 }
 
+/// 一份存档
+#[derive(Clone, Debug)]
+pub struct Archive {
+    /// 到第几号。加入时要取它之后的全部改动
+    pub at: i64,
+    text: String,
+}
+
+impl Archive {
+    /// 从取回的几行里挑最新的一份，指纹对得上才用
+    pub fn newest(lines: &[Line]) -> Option<Archive> {
+        let mut lines: Vec<&Line> = lines.iter().collect();
+        lines.sort_by_key(|l| l.seq);
+        (0..lines.len())
+            .rev()
+            .filter(|i| lines[*i].part == 1)
+            .find_map(|i| {
+                let first = lines[i];
+                let text: String = lines[i..].iter().take_while(|l| l.uid == first.uid).map(|l| l.body.as_str()).collect();
+                let copy: Copy = serde_json::from_str(&text).ok()?;
+                (first.uid == format!("{ARCHIVE}{}", mark(&text))).then_some(Archive { at: copy.at, text })
+            })
+    }
+}
+
+/// 飞书会改写 <at …>。写成 \u003c，解开以后还是原来的 <
+fn encode(entries: &[Value]) -> Result<String> {
+    Ok(serde_json::to_string(entries)?.replace('<', "\\u003c"))
+}
+
 /// 挑出编号接得上、几段都到齐的改动
 fn gather(lines: &[Line], at: i64) -> (Vec<Line>, Option<Stop>) {
     let mut lines: Vec<&Line> = lines.iter().filter(|l| l.seq > at).collect();
@@ -897,15 +1026,20 @@ fn gather(lines: &[Line], at: i64) -> (Vec<Line>, Option<Stop>) {
     (out, None)
 }
 
+/// 飞书数的是转义以后的长度：引号和反斜杠各算两个，表情也算两个。改动写成 JSON 后引号很多，不能只数字数
+fn weight(c: char) -> usize {
+    if matches!(c, '"' | '\\') || c.is_control() { 2 } else { c.len_utf16() }
+}
+
 /// 切成一格放得下的几段，不会把一个字切成两半
 fn split(body: &str) -> Vec<&str> {
     let (mut out, mut from, mut size) = (vec![], 0, 0);
     for (i, c) in body.char_indices() {
-        if size + c.len_utf16() > CELL {
+        if size + weight(c) > CELL {
             out.push(&body[from..i]);
             (from, size) = (i, 0);
         }
-        size += c.len_utf16();
+        size += weight(c);
     }
     out.push(&body[from..]);
     out
@@ -1008,6 +1142,7 @@ mod tests {
         let parts = split(&text);
         assert_eq!((parts.len(), parts[0].encode_utf16().count(), parts.concat()), (2, CELL, text.clone()));
         assert_eq!(split(""), [""]);
+        assert_eq!(split(&"\"".repeat(CELL)).len(), 2, "引号算两个");
     }
 
     #[test]

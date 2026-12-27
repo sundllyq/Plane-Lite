@@ -28,6 +28,8 @@ scripts/build.sh --link    # 链接到 ~/.local/bin/pl
 | `pl project [add / rename / keys / rm]` | 看项目，或者新建、改名、设关键词、删除 |
 | `pl undo [编号]` | 撤销某一次改动；不写编号，就撤销自己最近一次 |
 | `pl backup 目录` | 备份数据库和截图 |
+| `pl sync` | 和别的 Mac 同步一次，见[“几台 Mac 同步”](#6-几台-mac-同步) |
+| `pl sync setup / join 链接 / off / on / clear` | 第一台打开同步；其余几台加入；先停下；重新打开；没合上的看过了，清掉 |
 
 `pl set` 可以一次改几样，清空就写 `无`：
 
@@ -90,3 +92,37 @@ pl log 1 "30 天回测跑完，超需量次数降到 0。" --as Backtest
 ```bash
 "$HOME/.local/bin/pl" add "$1"
 ```
+
+## 6. 几台 Mac 同步
+
+现在要手动运行 `pl sync`，截图还不会传。怎么传、怎么合见[架构与数据的“几台 Mac 同步”](./architecture.md)。
+
+每台 Mac 先装好 `lark-cli`，用同一个飞书账号登录：
+
+```bash
+npm install -g @larksuite/cli
+lark-cli config init --new
+lark-cli auth login --domain base --domain drive
+```
+
+然后：
+
+```bash
+pl sync setup             # 第一台。会在飞书里建一张表格，把现有的清单传上去，最后打印出下一行要用的链接
+pl sync join '链接'       # 其余几台。原有的事不会丢，编号换新的接在后面，并列出新旧编号
+pl sync                   # 以后每次同步：把这台的传上去，把别的取回来
+```
+
+`setup` 和 `join` 会把这台的电脑名写进表格，好认出是哪一台。不想用电脑名就加 `--name 名字`。
+
+| 碰到什么 | 会怎样 |
+| :--- | :--- |
+| 断网 | 改动留在这台，下次再传。退出码不为 0 |
+| 飞书登录过期 | 自动换成应用身份接着传，会慢几秒，并提醒重新登录 |
+| 正有另一个 `pl sync` 在跑 | 说一声就退出，不算失败 |
+| 两台改了同一处 | 按先后合。没合上的内容每次都列出来，看过后运行 `pl sync clear` |
+| 数据是从别的 Mac 或旧备份拷来的 | 停下来，要求运行 `pl sync join` 重新加入。这台没传成的会带过去，换上新编号 |
+| `setup`、`join` 做到一半断了 | 再运行一次就接着做 |
+| 暂时不想同步 | `pl sync off`。改动照样攒着，`pl sync on` 以后接着传 |
+
+表格只给程序写，不要手工改，也不要删里面的行。
