@@ -1,6 +1,6 @@
-# 04 · 界面与交互规范
+# 界面与交互
 
-> 需求见 [01](./01-plane-overview-and-prd.md)。本文按 2026-12-26 的精简版设计稿编写。
+> 产品要什么见[需求](./requirements.md)。本文按 2026-12-26 的精简版设计稿编写。
 > 设计稿在本机的 `artifacts/plane-lite-苹果风-ui-ux/`，看“精简版”那一页；这个文件夹默认不进 git。
 > `prototype/index.html` 是旧方向的原型，只作参考。
 

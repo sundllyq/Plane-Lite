@@ -1,6 +1,6 @@
-# 03 · 命令行与 Agent 接入
+# 命令行与 Agent 接入
 
-> 没有 HTTP 接口。Agent、脚本和“快捷指令”都用命令行 `pl`，主窗口开不开都能用。数据规则见 [02](./02-architecture-and-data-model.md)。
+> 没有 HTTP 接口。Agent、脚本和“快捷指令”都用命令行 `pl`，主窗口开不开都能用。数据规则见[架构与数据](./architecture.md)。
 
 ## 1. 安装
 

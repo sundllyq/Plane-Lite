@@ -24,12 +24,12 @@ PL_DATA=/tmp/pl-dev cargo run -p pl -- list
 **直接做，还是先问**
 
 - 有推荐的做法就直接按推荐做，汇报时说一声。
-- 这些先问，问的时候也带上推荐和理由：改表结构；删功能；做 [01 第 3 节](docs/01-plane-overview-and-prd.md) 写明不做的；动正式数据；在电脑上装东西；要本人亲自操作的；合并、打 tag、发版。
+- 这些先问，问的时候也带上推荐和理由：改表结构；删功能；做[需求](docs/requirements.md)里写明不做的；动正式数据；在电脑上装东西；要本人亲自操作的；合并、打 tag、发版。
 
 **一次改动怎么走**
 
 1. 要改表结构、要分几次才能做完、或者会改变几个程序之间怎么配合的，先在 `docs/exec-plans/active/` 写计划，本人同意后再动手。写法见 [执行计划](docs/exec-plans/README.md)。
-2. 改了行为，在同一次提交里改对应的那篇文档。文档之间有冲突时，以 01 为准。
+2. 改了行为，在同一次提交里改对应的那篇文档。文档之间有冲突时，以[需求](docs/requirements.md)为准。
 3. 收尾前运行 `scripts/check.sh`，全过才提交；没过就不提交，把输出告诉本人。只改文档可以不跑，汇报时说明。
 4. 每轮只要改了文件，结束前都提交到功能分支，不直接提交到 `main`。只 `git add` 本轮改的文件，不用 `git add -A`；不是本轮改的不要提交，说明一下就行。`.claude/settings.json` 里有个 hook，还有没提交的改动时会提醒一次。
 5. 提交信息照现有的写法：英文，标题一句话说做了什么，正文写为什么；修 bug 要写根因。
@@ -39,7 +39,7 @@ PL_DATA=/tmp/pl-dev cargo run -p pl -- list
    - 还没合并的，补改推到它原来的分支；已经合并的，另开一个。
    - 描述用中文，写清楚改了什么、为什么、哪些验证过、哪些没有。
 
-**汇报**：一句结论；要本人做什么（没有就写“无”）；哪些验证过、哪些没有；下一步建议。快捷键、焦点、真的中文输入法、重启电脑这几样，Agent 自己试不了，要写成“没验证”，并记进 [05 第 3 节](docs/05-implementation-roadmap.md)。
+**汇报**：一句结论；要本人做什么（没有就写“无”）；哪些验证过、哪些没有；下一步建议。快捷键、焦点、真的中文输入法、重启电脑这几样，Agent 自己试不了，要写成“没验证”，并记进[开发与进度](docs/development.md)的“验收”。
 
 ## 3. 项目地图
 
@@ -56,7 +56,7 @@ PL_DATA=/tmp/pl-dev cargo run -p pl -- list
 | `web/src/` | 主窗口里的网页。`main.tsx` 状态和全部操作；`bridge.ts` 和 Rust 之间唯一的通道；`types.ts` 手写的类型；其余是各块界面 |
 | `web/test/ui.test.mjs` | 界面测试，用本机的 Chrome 跑 |
 | `scripts/` | `check.sh` 提交前的检查，`build.sh` 打包 |
-| `docs/` | 01–06 是需求、规则和理由，`exec-plans/` 是执行计划 |
+| `docs/` | 需求、架构、命令行、界面、开发、技术选择各一篇，`exec-plans/` 是执行计划 |
 | `.claude/rules/` | 改某一块时要守的规则，见第 7 节 |
 | `prototype/index.html` | 旧方向的原型，和现在的需求不一致，不要照着它做 |
 
@@ -79,21 +79,19 @@ PL_DATA=/tmp/pl-dev cargo run -p pl -- list
 
 | 要做的事 | 先读 |
 | :--- | :--- |
-| 加功能，或者拿不准该不该做 | 01，包括第 3 节明确不做的 |
-| 改 `store.rs`、`order.rs` | 02 第 3 节，必须一直成立的规则 |
-| 改撤销 | 02 第 3 节的“撤销”，06 第 4 节 |
-| 改表结构 | 02 第 2 节、`.claude/rules/core.md`，先写计划 |
-| 改认时间、认人、认项目 | 04 第 3 节 |
-| 改 `pl` 的命令或输出 | 03 |
-| 改界面、键盘、颜色 | 04 |
-| 改浮窗 | 06 第 2、3 节 |
-| 换技术、加依赖、动性能 | 06 |
-| 几台 Mac 同步 | [计划](docs/exec-plans/active/2026-12-26-multi-mac-sync.md)、02 第 4 节、06 第 7 节 |
-| 看现在做到哪了 | `/progress`，或者 [执行计划](docs/exec-plans/README.md) 和 05 第 3 节 |
+| 加功能，或者拿不准该不该做 | [需求](docs/requirements.md)，包括“第一版的范围”里明确不做的 |
+| 改 `store.rs`、`order.rs` | [架构与数据](docs/architecture.md)的“必须一直成立的规则” |
+| 改撤销 | [架构与数据](docs/architecture.md)的“撤销”，[技术选择和实测](docs/tech-decisions.md)的“撤销时要小心的一处” |
+| 改表结构 | [架构与数据](docs/architecture.md)的“数据表”、`.claude/rules/core.md`，先写计划 |
+| 改认时间、认人、认项目 | [界面与交互](docs/ui-and-interaction.md)的“记一句话” |
+| 改 `pl` 的命令或输出 | [命令行与 Agent 接入](docs/cli-and-agents.md) |
+| 改界面、键盘、颜色 | [界面与交互](docs/ui-and-interaction.md) |
+| 改浮窗 | [技术选择和实测](docs/tech-decisions.md)里讲浮窗的两节 |
+| 换技术、加依赖、动性能 | [技术选择和实测](docs/tech-decisions.md) |
+| 几台 Mac 同步 | [计划](docs/exec-plans/active/2026-12-26-multi-mac-sync.md)、[架构与数据](docs/architecture.md)的“几台 Mac 同步”、[技术选择和实测](docs/tech-decisions.md)的“几台 Mac 怎么同步” |
+| 看现在做到哪了 | `/progress`，或者 [执行计划](docs/exec-plans/README.md) 和[开发与进度](docs/development.md)的“验收” |
 
-编号对应的文件：[01 需求](docs/01-plane-overview-and-prd.md) · [02 架构与数据](docs/02-architecture-and-data-model.md) · [03 命令行与 Agent 接入](docs/03-api-and-agent-integration.md) · [04 界面与交互](docs/04-frontend-interaction-spec.md) · [05 开发与进度](docs/05-implementation-roadmap.md) · [06 技术选择和实测](docs/06-technical-plan.md)
-
-文档里不写会变的数字，例如行数和测试数。实测的数字放在 06，写明日期和机器。
+文档按内容起名，用英文小写加连字符，不加编号；提到某一篇时写文档名和小节名，不写“见 02 第 3 节”。文档里不写会变的数字，例如行数和测试数。实测的数字放在“技术选择和实测”，写明日期和机器。
 
 ## 6. 常用命令
 

@@ -7,7 +7,7 @@ paths:
 
 # 改主窗口的规则
 
-> 布局、键盘和颜色见 `docs/04-frontend-interaction-spec.md`。
+> 布局、键盘和颜色见 `docs/ui-and-interaction.md`。
 
 **网页和 Rust 之间**
 
