@@ -1,7 +1,9 @@
 //! pl：在终端里记事、看清单。Agent、脚本和“快捷指令”都用它。
 use plane_core::{who_words, Op, Placed, Project, Reply, Row, Snapshot, State, Store};
 use std::io::{IsTerminal, Read};
-use std::process::ExitCode;
+use std::os::unix::process::CommandExt;
+use std::process::{Command, ExitCode, Stdio};
+use std::time::{Duration, Instant};
 
 const HELP: &str = "\
 用法：
@@ -86,6 +88,7 @@ fn run(args: &mut Vec<String>) -> Result<(), Fail> {
         "list" => {
             let (project, done) = (flag(args, "--project")?, switch(args, "--done"));
             nothing_left(args)?;
+            catch_up(&store);
             let snap = store.snapshot()?;
             let view = match project.as_deref() {
                 None => String::new(),
@@ -97,6 +100,7 @@ fn run(args: &mut Vec<String>) -> Result<(), Fail> {
         "show" => {
             let id = id(args)?;
             nothing_left(args)?;
+            catch_up(&store);
             return print_item(&store, id, json);
         }
         "log" => {
@@ -194,6 +198,30 @@ fn run(args: &mut Vec<String>) -> Result<(), Fail> {
     nothing_left(args)
 }
 
+/// 看清单前先等多久。取一趟一般 2–3 秒
+const WAIT: Duration = Duration::from_secs(5);
+
+/// 打开了同步、又有一会儿没取过，就先取一次再看，不然别的 Mac 刚记的看不到。
+/// 等不到就先看本机的，它在后台接着取；断网、出错都不影响看
+fn catch_up(store: &Store) {
+    if !Store::default_dir().join("sync.json").exists() || !store.sync_due().unwrap_or(false) {
+        return;
+    }
+    let quiet = Stdio::null;
+    let Ok(pl) = std::env::current_exe() else { return };
+    // 单独一组，在终端里按 ⌃C 停的只是看，不会把传到一半的也停掉
+    let started = Command::new(pl).args(["sync", "--auto"]).stdin(quiet()).stdout(quiet()).stderr(quiet()).process_group(0).spawn();
+    let Ok(mut child) = started else { return };
+    let end = Instant::now() + WAIT;
+    while child.try_wait().is_ok_and(|done| done.is_none()) {
+        if Instant::now() > end {
+            eprintln!("别的 Mac 的改动还没取完，先看这台的。过几秒再看一次就有了");
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 fn sync(store: &mut Store, args: &mut Vec<String>) -> Result<(), Fail> {
     let dir = Store::default_dir();
     let (name, auto) = (flag(args, "--name")?, switch(args, "--auto"));
@@ -226,7 +254,7 @@ fn sync(store: &mut Store, args: &mut Vec<String>) -> Result<(), Fail> {
 
 /// 写进表格，好认出是哪一台
 fn this_mac() -> String {
-    let out = std::process::Command::new("scutil").args(["--get", "ComputerName"]).output();
+    let out = Command::new("scutil").args(["--get", "ComputerName"]).output();
     let name = out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
     if name.is_empty() { "一台 Mac".into() } else { name }
 }
