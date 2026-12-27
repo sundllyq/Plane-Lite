@@ -18,7 +18,7 @@ PL_DATA=/tmp/pl-dev cargo run -p pl -- list
 - `PL_DATA` 只加在单条命令前面，不要 `export`，也不要写进 `.claude/settings.json` 的 `env`。本人在这个目录里说“记一下”时，要记进正式清单；记到临时目录里就等于漏了。
 - 在 Claude Code 里运行 `pl`，会因为环境变量 `CLAUDECODE` 自动署名 Claude，而撤销只撤同一个署名的改动。要模拟本人操作，用 `env -u CLAUDECODE`。
 - `pl sync` 默认连的是本人真的飞书，`setup` 会在里面建表格。试验和测试都要写 `PL_LARK=假的 lark-cli 的路径`；要连真的飞书，先问本人。
-- `scripts/build.sh` 只生成 `dist/`。`scripts/install.sh` 会替换“应用程序”里正在用的 App，运行前要先问本人。
+- `scripts/build.sh` 只生成 `dist/`。`scripts/install.sh` 会替换“应用程序”里正在用的 App，运行前要先问本人；`scripts/release.sh --publish` 会打 tag 并发版，也一样。
 
 ## 2. 怎么配合
 
@@ -57,8 +57,7 @@ PL_DATA=/tmp/pl-dev cargo run -p pl -- list
 | `crates/float/` | 浮窗 `pl-float`，常驻的菜单栏图标和 `⌥空格` 输入框，用 objc2 直接画原生控件。单独成一个程序是为了省内存 |
 | `web/src/` | 主窗口里的网页。`main.tsx` 状态和全部操作；`bridge.ts` 和 Rust 之间唯一的通道；`types.ts` 手写的类型；其余是各块界面 |
 | `web/test/ui.test.mjs` | 界面测试，用本机的 Chrome 跑 |
-| `scripts/` | `check.sh` 提交前的检查，`build.sh` 打包，`install.sh` 安装和更新（别的 Mac 从 GitHub 直接运行它），`test-install.sh` 测安装 |
-| `.github/workflows/release.yml` | 推 `v` 开头的 tag 就检查、打包、发版 |
+| `scripts/` | `check.sh` 提交前的检查，`build.sh` 打包，`install.sh` 安装和更新（别的 Mac 从 GitHub 直接运行它），`test-install.sh` 测安装，`release.sh` 发一版到 GitHub |
 | `docs/` | 安装和使用（给用的人看）、需求、架构、命令行、界面、开发、技术选择各一篇，`exec-plans/` 是执行计划 |
 | `.claude/rules/` | 改某一块时要守的规则，见第 7 节 |
 | `prototype/index.html` | 旧方向的原型，和现在的需求不一致，不要照着它做 |

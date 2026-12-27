@@ -31,10 +31,10 @@ PL_DATA=/tmp/pl-dev cargo run -p plane-core --example dev_server   # 打开 http
 ### 发一版
 
 1. 在 PR 里改版本号，`Cargo.toml` 和 `crates/app/tauri.conf.json` 两处一起改，合并进 `main`。
-2. 本人同意后，在 `main` 上打 tag 并推送：`git tag v0.1.0 && git push origin v0.1.0`。
-3. GitHub 会跑 `.github/workflows/release.yml`：检查、打包、在临时目录里试装，都过了才放出安装包。别的 Mac 再运行一次安装的命令就能更新。
+2. 先运行 `scripts/release.sh`：检查、打包、在临时目录里试装，只准备好，不发。
+3. 本人同意后，在最新的 `main` 上运行 `scripts/release.sh --publish`，都过了就打 tag、放出安装包。别的 Mac 再运行一次安装的命令就能更新。
 
-用的是 `xcode-27` 这种机器，和本人的电脑系统一样；换成旧的，编出来的系统控件会变样。改到打包和安装的 PR 也会跑一遍，只是不发版。私有仓库的 macOS 机器按 10 倍算免费分钟数，所以平常的 PR 不跑。
+没有用 GitHub Actions：私有仓库的 macOS 机器要算钱（2026-12-26 试过，账号的付款有问题，没让跑）。在本人的 Mac 上编译，系统控件的样子也和平时用的一样。
 
 安装脚本自己的测试是 `scripts/test-install.sh dist`，全在临时目录里，不碰正在用的 App。
 
