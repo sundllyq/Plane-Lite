@@ -37,8 +37,10 @@ scripts/build.sh --link   # 链接命令行 pl，给 Agent 和脚本用
 | [02 架构与数据](./docs/02-architecture-and-data-model.md) | 三个程序怎么配合、存了什么、必须一直成立的规则 |
 | [03 命令行与 Agent 接入](./docs/03-api-and-agent-integration.md) | `pl` 的全部命令、给 Agent 的说明 |
 | [04 界面与交互](./docs/04-frontend-interaction-spec.md) | 布局、认时间和认人的规则、清单和看板、键盘、颜色 |
-| [05 开发与进度](./docs/05-implementation-roadmap.md) | 目录、怎么构建、验收到哪一步 |
+| [05 开发与进度](./docs/05-implementation-roadmap.md) | 怎么构建、验收到哪一步 |
 | [06 技术选择和实测](./docs/06-technical-plan.md) | 为什么这样选、量出来是多少 |
+| [执行计划](./docs/exec-plans/README.md) | 分几步做的改动，做到哪了 |
+| [AGENTS.md](./AGENTS.md) | 给写代码的 Agent 看的项目地图和规则 |
 
 ## 原型
 

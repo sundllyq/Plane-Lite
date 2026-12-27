@@ -4,29 +4,7 @@
 
 ## 1. 目录
 
-```text
-Plane-Lite/
-├── Cargo.toml              # 工作区
-├── crates/
-│   ├── core/               # 规则和数据，三个程序共用
-│   │   ├── src/parse.rs    #   认时间、人和项目
-│   │   ├── src/order.rs    #   先后规则
-│   │   ├── src/op.rs       #   能做的全部改动
-│   │   ├── src/store.rs    #   建表、读写、撤销、截图、备份
-│   │   ├── src/words.rs    #   给人看的短句
-│   │   ├── src/notify.rs   #   改动通知
-│   │   ├── tests/store.rs
-│   │   └── examples/dev_server.rs   # 开发界面时用浏览器预览
-│   ├── cli/                # pl
-│   ├── app/                # 主窗口
-│   └── float/              # 浮窗，只支持 macOS
-├── web/
-│   ├── src/                # 主窗口里的网页
-│   └── test/ui.test.mjs    # 界面的自动测试
-├── scripts/build.sh        # 编译、打包、签名，--link 链接 pl
-├── docs/
-└── prototype/index.html    # 旧方向的原型，只作参考
-```
+每个目录和文件管什么，见 [AGENTS.md 第 3 节](../AGENTS.md)，只在那里写一份。分几步做的改动，进度在[执行计划](./exec-plans/README.md)里。
 
 ## 2. 怎么构建
 
@@ -34,6 +12,7 @@ Plane-Lite/
 
 ```bash
 scripts/build.sh            # 生成 dist/Plane Lite.app
+scripts/check.sh            # 提交前的检查：类型和下面两种测试，全过才提交
 cargo test                  # 规则和数据的测试
 npm --prefix web test       # 界面的测试，约 6 秒，需要装了 Chrome
 ```

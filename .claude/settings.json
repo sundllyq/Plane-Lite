@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop-uncommitted-check.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
