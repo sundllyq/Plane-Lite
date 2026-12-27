@@ -12,6 +12,21 @@ scripts/build.sh --link    # 链接到 ~/.local/bin/pl
 
 以后更新 App，`pl` 跟着更新，两边版本永远一致。
 
+macOS 自带一个同名的 `/usr/bin/pl`，和这个没有关系。运行 `command -v pl`，看到的应该是 `~/.local/bin/pl`。如果是 `/usr/bin/pl`，把下面这行加到 `~/.zshrc` 最后，再开一个新终端：
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+叫错了会打印一段英文用法，以 `Reads ASCII PL` 开头，并且报错退出，什么都不会记下。
+
+别的 Mac 上没有这份代码，就把 App 拷过去，放进“应用程序”，再运行：
+
+```bash
+mkdir -p ~/.local/bin && ln -sfn "/Applications/Plane Lite.app/Contents/MacOS/pl" ~/.local/bin/pl
+command -v pl
+```
+
 ## 2. 命令
 
 | 命令 | 作用 |
